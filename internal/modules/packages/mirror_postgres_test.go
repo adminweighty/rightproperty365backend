@@ -42,6 +42,11 @@ func TestMirroredPackagePostgres(t *testing.T) {
 		return inTx(func(tx pgx.Tx) error { return EnforceTx(ctx, tx, acct, "ZW", uuid.New(), now) })
 	}
 
+	// The database is shared with the other tests, which leave a default package in ZW: without
+	// one, an account with no assignment has no package, which is what this test is about.
+	if _, err := pool.Exec(ctx, `UPDATE listing_packages SET is_default = false WHERE market_code = 'ZW' AND is_default`); err != nil {
+		t.Fatal(err)
+	}
 	// Rule off: an organisation with no package is not limited, as before.
 	if err := enforce(org); err != nil {
 		t.Fatalf("no package, rule off: %v", err)

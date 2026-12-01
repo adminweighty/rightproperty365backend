@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"rightproperty365.com/backend/internal/devseed"
+	"rightproperty365.com/backend/internal/modules/identity"
+	"rightproperty365.com/backend/internal/modules/packages"
 )
 
 // Pricing packages end to end (API 0.63.0): an administrator makes a package
@@ -98,4 +100,50 @@ func TestPricingPackageEndToEnd(t *testing.T) {
 	if usage.Package == nil || usage.Package.Code != "AGENCY_3" || usage.Limit != nil || usage.AtLimit {
 		t.Fatalf("after the plan became unlimited: %+v", usage)
 	}
+}
+
+// With LISTING_PACKAGE_REQUIRED on, an organisation with no package in force
+// cannot make a listing live; once it has one, the same listing is approved.
+func TestListingNeedsAPackageWhenRequired(t *testing.T) {
+	e := newEnv(t)
+	admin := browser(e.admin())
+	c := newCast(e)
+	agentB := c.as(identity.SeedAgentBEmail)
+	org := identity.SeedSecondOrganisationID.String()
+
+	// No country default: an account with no assignment then has no package.
+	list := decode[struct {
+		Items []struct {
+			ID        string `json:"id"`
+			IsDefault bool   `json:"is_default"`
+		} `json:"items"`
+	}](t, e.get("/v1/admin/packages?market_code=ZW", admin))
+	for _, p := range list.Items {
+		if p.IsDefault {
+			wantStatus(t, e.patch("/v1/admin/packages/"+p.ID, obj{"is_default": false}, admin), http.StatusOK)
+		}
+	}
+	if u := decode[accountUsageBody](t, e.get("/v1/agent/organisations/"+org+"/package", agentB)).market(t, "ZW"); u.Package != nil {
+		t.Fatalf("the organisation starts with no package: %+v", u)
+	}
+
+	listing := e.readyListing(agentB, "Needs a package")
+	wantStatus(t, e.post("/v1/me/listings/"+listing.ID+"/submit", nil, agentB), http.StatusOK)
+
+	packages.SetRequirePackage(true)
+	t.Cleanup(func() { packages.SetRequirePackage(false) })
+	rec := e.approveListing(admin, listing.ID)
+	wantStatus(t, rec, http.StatusConflict)
+	if body := rec.Body.String(); !strings.Contains(body, packages.CodePackageRequired) || !strings.Contains(body, "Zimbabwe") ||
+		!strings.Contains(body, identity.SeedSecondOrganisationName) {
+		t.Fatalf("the refusal names the rule, the country and the agency: %s", body)
+	}
+	if still := quotaListing(t, e.get("/v1/me/listings/"+listing.ID, agentB)); still.Status != "PENDING_REVIEW" {
+		t.Fatalf("a refused approval changed the listing: %s", still.Status)
+	}
+
+	// With a package, the same listing goes live.
+	room := e.createPackage(admin, "ROOM", 5)
+	e.assign(admin, "organisations/"+org, room.ID)
+	wantStatus(t, e.approveListing(admin, listing.ID), http.StatusOK)
 }
