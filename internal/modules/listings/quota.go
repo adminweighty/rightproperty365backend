@@ -67,6 +67,16 @@ func (mg *Manager) QuotaAnswer(ctx context.Context, e *packages.QuotaError) (str
 	return packages.QuotaMessage(e, market), packages.QuotaDetails(e, name)
 }
 
+// NoPackageAnswer is the message and details of 409 LISTING_PACKAGE_REQUIRED.
+func (mg *Manager) NoPackageAnswer(ctx context.Context, e *packages.NoPackageError) (string, map[string]any) {
+	market, name := e.MarketCode, ""
+	if mg.quota != nil {
+		market, name = mg.quota.MarketName(ctx, e.MarketCode), mg.quota.AccountName(ctx, e.Account)
+	}
+	return packages.NoPackageMessage(market), map[string]any{"market_code": e.MarketCode,
+		"account": packages.AccountRef{Kind: e.Account.Kind, ID: e.Account.ID, Name: name}}
+}
+
 // SetQuota makes SaveListing check the listing packages on a go-live, with
 // resolve returning the package of an account in a market (the packages
 // memory store's ResolveNow).
@@ -101,14 +111,7 @@ func (s *MemoryStore) enforceLocked(q *QuotaCheck, listingID uuid.UUID) error {
 		return nil
 	}
 	r := s.quota(q.Account, q.Market, q.Now)
-	if r.Package == nil {
-		return nil
-	}
-	live := s.liveLocked(q.Account, q.Market, listingID, q.Now)
-	if len(live) >= r.Package.ListingLimit {
-		return &packages.QuotaError{Limit: r.Package.ListingLimit, Used: len(live), Package: *r.Package, MarketCode: q.Market, Account: q.Account}
-	}
-	return nil
+	return packages.CheckLimit(r, len(s.liveLocked(q.Account, q.Market, listingID, q.Now)), q.Account, q.Market)
 }
 
 // LiveListings returns the expiries of the account's active listings in the

@@ -122,6 +122,10 @@ type Config struct {
 	// (absolute lifetime and inactivity timeout).
 	AdminSessionTTL     time.Duration
 	AdminSessionIdleTTL time.Duration
+	// ListingPackageRequired is LISTING_PACKAGE_REQUIRED (API 0.63.0): an
+	// organisation with no pricing package in force cannot make a listing
+	// live. Off by default.
+	ListingPackageRequired bool
 	// AdminMFARequired is ADMIN_MFA_REQUIRED: administrators without an
 	// authenticator app get enrolment-only sessions. Default true in
 	// production, false in development and staging.
@@ -514,6 +518,14 @@ func FromLookup(get func(string) string) (Config, error) {
 	}
 
 	// Administrator MFA (API 0.40.0). The key is validated without being echoed.
+	if raw := val("LISTING_PACKAGE_REQUIRED", ""); raw != "" {
+		v, err := strconv.ParseBool(raw)
+		if err != nil {
+			errs = append(errs, errors.New("LISTING_PACKAGE_REQUIRED must be true or false"))
+		} else {
+			cfg.ListingPackageRequired = v
+		}
+	}
 	cfg.AdminMFARequired = cfg.Env == EnvProduction
 	if raw := val("ADMIN_MFA_REQUIRED", ""); raw != "" {
 		v, err := strconv.ParseBool(raw)

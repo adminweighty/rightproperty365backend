@@ -614,6 +614,8 @@ func NewRouter(d Deps) (http.Handler, error) {
 		return nil, err
 	}
 	identityOpts = append(identityOpts, identity.WithAdminMFA(mfaBox, cfg.AdminMFARequired))
+	// An organisation with no pricing package cannot make a listing live (API 0.63.0).
+	packages.SetRequirePackage(cfg.ListingPackageRequired)
 	identitySvc, err := identity.NewService(d.Identity, d.Mailer, logger, identityOpts...)
 	if err != nil {
 		return nil, err
@@ -933,6 +935,8 @@ func NewRouter(d Deps) (http.Handler, error) {
 		// A country's active listing packages with their prices, for the
 		// pricing page (public, cacheable; API 0.37.0).
 		r.Get("/markets/{code}/packages", packagesH.Public)
+		// The pricing packages on offer and the founding offer (API 0.63.0).
+		r.Get("/pricing", subscriptionsH.Pricing)
 
 		// Languages, and the per-market legal documents with their history
 		// (API 0.43.0). Public and cacheable; ?preview=true is for
@@ -1595,6 +1599,12 @@ func NewRouter(d Deps) (http.Handler, error) {
 					r.Patch("/{id}", subscriptionsH.UpdatePlan)
 					r.Post("/{id}/retire", subscriptionsH.RetirePlan)
 				})
+			})
+			// The founding offer (API 0.63.0): read and changed like the plans.
+			r.Route("/founding-offer", func(r chi.Router) {
+				r.Use(auth.RequirePlatformRole(subscriptions.ReadRoles()...))
+				r.Get("/", subscriptionsH.AdminFounding)
+				r.With(auth.RequirePlatformRole(subscriptions.PlanAdminRoles()...), adminLimiter.Middleware).Put("/", subscriptionsH.SetAdminFounding)
 			})
 			// Subscriptions: read by SUPER_ADMIN, FINANCE_ADMIN, PLATFORM_ADMIN
 			// and SUPPORT; payments, approvals, rejections and cancellations by

@@ -19,7 +19,8 @@ import (
 // invoiceGrant is the package grant of an activated subscription: the
 // subscriber's listing account (an organisation, or the person as a direct
 // owner) in the subscription's market, for its paid period.
-func invoiceGrant(x subscriptions.Subscription, code string, at time.Time) (packages.InvoiceGrant, bool) {
+func invoiceGrant(x subscriptions.Subscription, e subscriptions.Entitlement, at time.Time) (packages.InvoiceGrant, bool) {
+	code := e.PackageCode
 	if x.StartsAt == nil || x.EndsAt == nil || code == "" {
 		return packages.InvoiceGrant{}, false
 	}
@@ -29,7 +30,15 @@ func invoiceGrant(x subscriptions.Subscription, code string, at time.Time) (pack
 	}
 	from, to := packages.InvoiceDates(*x.StartsAt, *x.EndsAt)
 	return packages.InvoiceGrant{Account: acct, MarketCode: x.MarketCode, PackageCode: code, StartsOn: from, EndsOn: to, SubscriptionID: x.ID,
-		Label: invoiceLabel(x), At: at}, true
+		Label: invoiceLabel(x), At: at, Mirror: packageMirror(e.Mirror)}, true
+}
+
+// packageMirror is a plan's mirror as the packages module takes it.
+func packageMirror(m *subscriptions.PlanMirror) *packages.Mirror {
+	if m == nil {
+		return nil
+	}
+	return &packages.Mirror{PlanID: m.PlanID, Code: m.Code, Name: m.Name, Description: m.Description, Limit: m.Limit, Active: m.Active, Sort: m.Sort}
 }
 
 func invoiceLabel(x subscriptions.Subscription) string { return "Subscription " + x.InvoiceNumber }
@@ -45,9 +54,13 @@ func LinkSubscriptionPackages(subs subscriptions.Store, pk packages.Store) {
 		if _, ok := pk.(*packages.PostgresStore); !ok {
 			return
 		}
+		// A change to a plan reaches every listing package that mirrors it (API 0.63.0).
+		s.SetPlanMirror(func(ctx context.Context, tx pgx.Tx, m subscriptions.PlanMirror, at time.Time) error {
+			return packages.MirrorPlanTx(ctx, tx, *packageMirror(&m), at)
+		})
 		s.SetEntitlements(func(ctx context.Context, tx pgx.Tx, x subscriptions.Subscription, e subscriptions.Entitlement, at time.Time) error {
 			if e.Grant {
-				g, ok := invoiceGrant(x, e.PackageCode, at)
+				g, ok := invoiceGrant(x, e, at)
 				if !ok {
 					return nil
 				}
@@ -62,9 +75,10 @@ func LinkSubscriptionPackages(subs subscriptions.Store, pk packages.Store) {
 		if !ok {
 			return
 		}
+		s.SetPlanMirror(func(pm subscriptions.PlanMirror, at time.Time) { m.MirrorPlan(*packageMirror(&pm), at) })
 		s.SetEntitlements(func(x subscriptions.Subscription, e subscriptions.Entitlement, at time.Time) error {
 			if e.Grant {
-				if g, ok := invoiceGrant(x, e.PackageCode, at); ok {
+				if g, ok := invoiceGrant(x, e, at); ok {
 					m.GrantInvoice(g)
 				}
 				return nil

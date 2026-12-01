@@ -172,9 +172,14 @@ type Package struct {
 	Name         string
 	Description  string
 	ListingLimit int
-	Active       bool
-	Default      bool
-	Sort         int
+	// Unlimited: no limit on active listings (ListingLimit is not read).
+	Unlimited bool
+	// PlanID is the subscription plan the package mirrors (nil: a package an
+	// administrator made by hand). See mirror.go.
+	PlanID  *uuid.UUID
+	Active  bool
+	Default bool
+	Sort    int
 	// Prices are ordered by term (Terms).
 	Prices    []Price
 	CreatedBy *uuid.UUID
@@ -216,6 +221,9 @@ type InvoiceGrant struct {
 	SubscriptionID uuid.UUID
 	Label          string
 	At             time.Time
+	// Mirror is the plan the package mirrors (API 0.63.0): when the market
+	// has no package with PackageCode, it is created from it. Nil for none.
+	Mirror *Mirror
 }
 
 // InvoiceDates returns the assignment dates of a paid period [start, end):

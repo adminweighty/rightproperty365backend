@@ -239,6 +239,9 @@ type Price struct {
 	CurrencyCode string `json:"currency_code"`
 	Period       string `json:"period"`
 	Amount       string `json:"amount"`
+	// FoundingAmount is the founding price beside the standard one ("" for
+	// none; API 0.63.0). It is below Amount.
+	FoundingAmount string `json:"founding_amount,omitempty"`
 }
 
 // Plan is a subscription plan.
@@ -311,6 +314,9 @@ type Entitlement struct {
 	// otherwise the package the subscription granted ends.
 	Grant       bool
 	PackageCode string
+	// Mirror is the plan the package mirrors (API 0.63.0): the country's
+	// package is created from it when it does not exist yet. Nil for none.
+	Mirror *PlanMirror
 }
 
 // EntitlementFunc applies an entitlement in memory.
@@ -333,6 +339,8 @@ type Subscription struct {
 	MarketCode      string
 	CurrencyCode    string
 	Amount          string
+	// Founding: invoiced at the plan's founding price (API 0.63.0).
+	Founding        bool
 	RenewalOf       *uuid.UUID
 	StartsAt        *time.Time
 	EndsAt          *time.Time
@@ -410,6 +418,9 @@ type Change struct {
 	Outbox string
 	// Entitlement is applied with the change when not nil.
 	Entitlement *Entitlement
+	// ClaimFounding gives the subscriber a founding place until this time
+	// (unless they hold one already) when not nil.
+	ClaimFounding *time.Time
 }
 
 // Filter selects subscriptions. Empty fields match everything.
@@ -463,6 +474,12 @@ type Store interface {
 	// ActiveListings counts the subscriber's published, unexpired listings:
 	// an organisation's, or a person's own (direct owner or assigned agent).
 	ActiveListings(ctx context.Context, kind string, subscriberID uuid.UUID, now time.Time) (int, error)
+
+	// Founding returns the founding offer, the places taken and whether the
+	// subscriber (uuid.Nil: nobody) holds one.
+	Founding(ctx context.Context, kind string, subscriberID uuid.UUID) (FoundingStatus, error)
+	// SetFoundingOffer stores the founding offer.
+	SetFoundingOffer(ctx context.Context, o FoundingOffer, by *uuid.UUID, at time.Time) error
 }
 
 // ---------------------------------------------------------------------------

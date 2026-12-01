@@ -29,6 +29,12 @@ type MemoryStore struct {
 	activeListings func(kind string, subscriberID uuid.UUID, now time.Time) int
 	// entitle applies a change's Entitlement (nil: ignored).
 	entitle EntitlementFunc
+	// mirror keeps the listing packages mirroring a plan in step (nil: ignored).
+	mirror PlanMirrorFunc
+	// offer is the founding offer (nil: the default); members the subscribers
+	// who hold a place, with the end of their lock.
+	offer   *FoundingOffer
+	members map[memberKey]time.Time
 }
 
 // SetEntitlements sets the hook that grants and ends listing packages (wiring).
@@ -118,6 +124,7 @@ func (s *MemoryStore) CreatePlan(_ context.Context, p Plan, audit adminaudit.Eve
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.plans[p.ID] = clonePlan(p)
+	s.mirrorLocked(p)
 	s.audit.Append(audit)
 	return nil
 }
@@ -182,6 +189,7 @@ func (s *MemoryStore) ChangePlan(_ context.Context, id uuid.UUID, change func(p 
 		return Plan{}, err
 	}
 	s.plans[id] = clonePlan(next)
+	s.mirrorLocked(next)
 	s.audit.Append(audit)
 	return clonePlan(next), nil
 }
@@ -305,6 +313,9 @@ func (s *MemoryStore) ChangeSubscription(_ context.Context, id uuid.UUID, change
 		if err := s.entitle(cloneSub(next), *ch.Entitlement, next.UpdatedAt); err != nil {
 			return Subscription{}, err
 		}
+	}
+	if ch.ClaimFounding != nil {
+		s.claimLocked(next, *ch.ClaimFounding)
 	}
 	s.subs[id] = cloneSub(next)
 	s.events = append(s.events, ch.Events...)

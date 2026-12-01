@@ -21,6 +21,8 @@ type PostgresStore struct {
 	pool *pgxpool.Pool
 	// entitle applies a change's Entitlement in its transaction (nil: ignored).
 	entitle EntitlementTxFunc
+	// mirror keeps the listing packages mirroring a plan in step (nil: ignored).
+	mirror PlanMirrorTxFunc
 }
 
 // EntitlementTxFunc applies an entitlement inside the store's transaction.
@@ -104,7 +106,7 @@ func loadPrices(ctx context.Context, q querier, plans []Plan) error {
 		plans[i].Prices = []Price{}
 	}
 	rows, err := q.Query(ctx, `
-		SELECT plan_id, currency_code, period, round(amount, 2)::text FROM subscription_plan_prices
+		SELECT plan_id, currency_code, period, round(amount, 2)::text, COALESCE(round(founding_amount, 2)::text, '') FROM subscription_plan_prices
 		WHERE plan_id = ANY($1) ORDER BY currency_code, period`, ids)
 	if err != nil {
 		return fmt.Errorf("load plan prices: %w", err)
@@ -113,7 +115,7 @@ func loadPrices(ctx context.Context, q querier, plans []Plan) error {
 	for rows.Next() {
 		var id uuid.UUID
 		var pr Price
-		if err := rows.Scan(&id, &pr.CurrencyCode, &pr.Period, &pr.Amount); err != nil {
+		if err := rows.Scan(&id, &pr.CurrencyCode, &pr.Period, &pr.Amount, &pr.FoundingAmount); err != nil {
 			return err
 		}
 		plans[index[id]].Prices = append(plans[index[id]].Prices, pr)
@@ -148,8 +150,9 @@ func writePlan(ctx context.Context, tx pgx.Tx, p Plan, insert bool) error {
 		return fmt.Errorf("save plan prices: %w", err)
 	}
 	for _, pr := range p.Prices {
-		if _, err := tx.Exec(ctx, `INSERT INTO subscription_plan_prices (plan_id, currency_code, period, amount) VALUES ($1, $2, $3, $4::numeric)`,
-			p.ID, pr.CurrencyCode, pr.Period, pr.Amount); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO subscription_plan_prices (plan_id, currency_code, period, amount, founding_amount)
+			VALUES ($1, $2, $3, $4::numeric, NULLIF($5::text, '')::numeric)`,
+			p.ID, pr.CurrencyCode, pr.Period, pr.Amount, pr.FoundingAmount); err != nil {
 			return fmt.Errorf("save plan price: %w", err)
 		}
 	}
@@ -160,6 +163,9 @@ func writePlan(ctx context.Context, tx pgx.Tx, p Plan, insert bool) error {
 func (s *PostgresStore) CreatePlan(ctx context.Context, p Plan, audit adminaudit.Event) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
 		if err := writePlan(ctx, tx, p, true); err != nil {
+			return err
+		}
+		if err := s.mirrorPlan(ctx, tx, p); err != nil {
 			return err
 		}
 		return adminaudit.Insert(ctx, tx, audit)
@@ -223,6 +229,9 @@ func (s *PostgresStore) ChangePlan(ctx context.Context, id uuid.UUID, change fun
 		if err := writePlan(ctx, tx, next, false); err != nil {
 			return err
 		}
+		if err := s.mirrorPlan(ctx, tx, next); err != nil {
+			return err
+		}
 		if err := adminaudit.Insert(ctx, tx, audit); err != nil {
 			return err
 		}
@@ -240,7 +249,7 @@ const subColumns = `id, invoice_number, plan_id, plan_name, period, status, subs
 	requested_by, requested_by_name, market_code, currency_code, round(amount, 2)::text, renewal_of, starts_at, ends_at, activated_at,
 	payment_reference, round(payment_amount, 2)::text, to_char(payment_received_on, 'YYYY-MM-DD'), payment_note, payment_recorded_by,
 	payment_recorded_by_name, rejected_at, rejection_reason, cancelled_at, cancel_reason, COALESCE(cancelled_by_kind, ''), refund_due,
-	refund_note, expired_at, created_at, updated_at, payment_recorded_by_kind, payment_provider`
+	refund_note, expired_at, created_at, updated_at, payment_recorded_by_kind, payment_provider, founding`
 
 func scanSub(row pgx.Row) (Subscription, error) {
 	var x Subscription
@@ -251,7 +260,7 @@ func scanSub(row pgx.Row) (Subscription, error) {
 		&x.SubscriberName, &x.OrganisationID, &x.RequestedBy, &x.RequestedByName, &x.MarketCode, &x.CurrencyCode, &x.Amount, &x.RenewalOf,
 		&x.StartsAt, &x.EndsAt, &x.ActivatedAt, &payRef, &payAmount, &payOn, &payNote, &payBy, &payByName, &x.RejectedAt, &x.RejectionReason,
 		&x.CancelledAt, &x.CancelReason, &x.CancelledBy, &x.RefundDue, &x.RefundNote, &x.ExpiredAt, &x.CreatedAt, &x.UpdatedAt,
-		&payKind, &payProvider); err != nil {
+		&payKind, &payProvider, &x.Founding); err != nil {
 		return Subscription{}, err
 	}
 	if payAmount != nil {
@@ -339,12 +348,12 @@ func (s *PostgresStore) CreateSubscription(ctx context.Context, x Subscription, 
 			INSERT INTO subscriptions (id, invoice_number, plan_id, plan_name, period, status, subscriber_kind, subscriber_id, subscriber_name,
 				organisation_id, requested_by, requested_by_name, market_code, currency_code, amount, renewal_of, starts_at, ends_at, activated_at,
 				payment_reference, payment_amount, payment_received_on, payment_note, payment_recorded_by, payment_recorded_by_name,
-				created_at, updated_at)
+				created_at, updated_at, founding)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::numeric, $16, $17, $18, $19, $20, $21::numeric,
-				$22::date, $23, $24, $25, $26, $27)`,
+				$22::date, $23, $24, $25, $26, $27, $28)`,
 			x.ID, x.InvoiceNumber, x.PlanID, x.PlanName, x.Period, x.Status, x.SubscriberKind, x.SubscriberID, x.SubscriberName,
 			x.OrganisationID, x.RequestedBy, x.RequestedByName, x.MarketCode, x.CurrencyCode, x.Amount, x.RenewalOf, x.StartsAt, x.EndsAt,
-			x.ActivatedAt, ref, amount, on, note, by, byName, x.CreatedAt, x.UpdatedAt); err != nil {
+			x.ActivatedAt, ref, amount, on, note, by, byName, x.CreatedAt, x.UpdatedAt, x.Founding); err != nil {
 			var pgErr *pgconn.PgError
 			if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "subscriptions_one_pending_key" {
 				return ErrPendingExists
@@ -465,6 +474,11 @@ func (s *PostgresStore) ChangeSubscription(ctx context.Context, id uuid.UUID, ch
 		}
 		if ch.Entitlement != nil && s.entitle != nil {
 			if err := s.entitle(ctx, tx, next, *ch.Entitlement, next.UpdatedAt); err != nil {
+				return err
+			}
+		}
+		if ch.ClaimFounding != nil {
+			if err := claimFounding(ctx, tx, next, *ch.ClaimFounding); err != nil {
 				return err
 			}
 		}

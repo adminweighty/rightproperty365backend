@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: RightProperty365 API
-  version: 0.62.0
+  version: 0.63.0
   summary: Global property marketplace API (every country; Zimbabwe and the United Kingdom first).
   description: |
     Versioned REST API for RightProperty365.
@@ -93,6 +93,26 @@ info:
         `error.fields.captcha`. A captcha can be presented once: after **any** refused
         registration, ask for a new question. See the two operations for the details. No
         third-party service is involved and there is nothing to configure.
+
+    Pricing packages (new in 0.63.0)
+    - The subscription plan is now the one thing administrators edit and professionals buy: the **pricing package**.
+      Its `MAX_ACTIVE_LISTINGS` feature (`limit: null` is unlimited) is the listing limit that is enforced. A plan that
+      sets it always has a `package_code` (taken from its name when none is sent), and the listing package that
+      enforces the limit **mirrors the plan**: a country's package is created the first time a subscription to the plan
+      is paid there, and every mirrored package changes with the plan. Administrators no longer need to keep listing
+      packages by hand; the listing-package routes still work.
+    - Additive. `PlanPrice` gains the optional `founding_amount` (below `amount`). `Subscription` gains `founding`.
+      `PackageRef` gains `unlimited`; the usage of an unlimited package has `limit: null`.
+    - New `GET /v1/pricing` (public): the packages on offer and the founding offer with the places left. New
+      `GET` and `PUT /v1/admin/founding-offer`.
+    - **Founding price.** While the offer is enabled and places remain, a subscriber's invoice for a price that has
+      a `founding_amount` is for that amount (`founding: true`). When it is paid the subscriber takes a place and
+      keeps the founding price on renewals for `lock_months`. A waiting founding invoice holds its place.
+    - **One price for every country.** When a plan has no price in the country's currency, the US dollar price is
+      used and the invoice is in US dollars.
+    - **Behaviour change behind a setting.** With `LISTING_PACKAGE_REQUIRED=true` an organisation with no package in
+      force cannot make a listing live: the review's approval answers `409 LISTING_PACKAGE_REQUIRED`. Listings already
+      live stay live; a direct owner (no organisation) is not affected. Off by default.
 
     Personal time zone (new in 0.62.0)
     - Additive. `User` (in `GET /v1/me` and the sign-in answers) gains `time_zone`
@@ -18171,6 +18191,60 @@ paths:
       responses:
         "200": { description: The packages., content: { application/json: { schema: { $ref: "#/components/schemas/PublicPackageList" } } } }
         "404": { description: "`MARKET_NOT_FOUND`.", content: { application/json: { schema: { $ref: "#/components/schemas/PackageErrorEnvelope" } } } }
+  /v1/pricing:
+    get:
+      tags: [subscriptions]
+      operationId: pricing
+      summary: "The pricing packages on offer and the founding offer (public, cacheable 1 minute; new in 0.63.0)"
+      description: |
+        The active plans by `sort_order` then `name`, each with its prices (and `founding_amount` where it has one), its
+        limits (`MAX_ACTIVE_LISTINGS` with `limit: null` is unlimited) and its benefits. The same in every country.
+      security: []
+      responses:
+        "200":
+          description: The packages and the founding offer.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [packages, founding, payment_note]
+                properties:
+                  packages: { type: array, items: { $ref: "#/components/schemas/SubscriptionPlan" } }
+                  founding: { $ref: "#/components/schemas/FoundingOffer" }
+                  payment_note: { type: string }
+  /v1/admin/founding-offer:
+    get:
+      tags: [admin, subscriptions]
+      operationId: adminFoundingOffer
+      summary: The founding offer (SUPER_ADMIN, FINANCE_ADMIN, PLATFORM_ADMIN, SUPPORT; new in 0.63.0)
+      security:
+        - cookieSession: []
+      responses:
+        "200": { description: The offer., content: { application/json: { schema: { $ref: "#/components/schemas/FoundingOffer" } } } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+    put:
+      tags: [admin, subscriptions]
+      operationId: adminSetFoundingOffer
+      summary: Change the founding offer (SUPER_ADMIN, FINANCE_ADMIN; new in 0.63.0)
+      description: |
+        Every field is optional. Members keep the lock they were given; a new `lock_months` applies to places taken
+        from now on. Lowering `places` below `taken` closes the offer to new subscribers.
+      security:
+        - cookieSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: { type: boolean }
+                places: { type: integer, minimum: 0, maximum: 100000 }
+                lock_months: { type: integer, minimum: 1, maximum: 120 }
+      responses:
+        "200": { description: The offer., content: { application/json: { schema: { $ref: "#/components/schemas/FoundingOffer" } } } }
+        "400": { description: "`VALIDATION_FAILED` with `error.fields`." }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
   /v1/admin/packages:
     get:
       tags: [packages, admin]
@@ -25890,6 +25964,17 @@ components:
         currency_code: { type: string, pattern: "^[A-Z]{3}$" }
         period: { type: string, enum: [QUARTERLY, YEARLY] }
         amount: { type: string, pattern: "^[0-9]+(\\.[0-9]{1,2})?$", description: "A decimal string; responses always have two decimals (\"30.00\")." }
+        founding_amount: { type: string, pattern: "^[0-9]+(\\.[0-9]{1,2})?$", description: "New in 0.63.0. The founding price beside the standard one; below `amount`. Left out when there is none." }
+    FoundingOffer:
+      type: object
+      description: New in 0.63.0. The founding offer and what is left of it.
+      required: [enabled, places, places_left, taken, lock_months]
+      properties:
+        enabled: { type: boolean }
+        places: { type: integer, minimum: 0, maximum: 100000, examples: [100] }
+        places_left: { type: integer, description: 0 when the offer is off. }
+        taken: { type: integer, description: Members, and subscribers whose founding invoice waits for payment. }
+        lock_months: { type: integer, minimum: 1, maximum: 120, examples: [12], description: How long a subscriber keeps the founding price. }
     SubscriptionPlan:
       type: object
       required: [id, name, description, subscriber_kind, eligible_roles, features, benefits, prices, status, sort_order, created_at, updated_at, retired_at]
@@ -25974,6 +26059,7 @@ components:
         invoice_number: { type: string, pattern: "^RPS-[0-9]{4}-[0-9]{6,}$" }
         plan_id: { type: string, format: uuid }
         plan_name: { type: string, description: The plan's name when it was requested. }
+        founding: { type: boolean, description: "New in 0.63.0. Invoiced at the plan's founding price." }
         period: { type: string, enum: [QUARTERLY, YEARLY] }
         status: { type: string, enum: [PENDING_PAYMENT, ACTIVE, EXPIRED, REJECTED, CANCELLED] }
         subscriber:
@@ -28782,6 +28868,7 @@ components:
         code: { type: string, examples: [STARTER] }
         name: { type: string, examples: [Starter] }
         listing_limit: { type: integer, examples: [20] }
+        unlimited: { type: boolean, description: "New in 0.63.0. No limit on active listings; `listing_limit` is then 0." }
         active: { type: boolean }
     ListingPackage:
       type: object

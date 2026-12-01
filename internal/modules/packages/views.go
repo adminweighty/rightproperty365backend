@@ -58,12 +58,14 @@ type PackageRef struct {
 	Code         string    `json:"code"`
 	Name         string    `json:"name"`
 	ListingLimit int       `json:"listing_limit"`
-	Active       bool      `json:"active"`
+	// Unlimited: no limit on active listings (API 0.63.0); listing_limit is then 0.
+	Unlimited bool `json:"unlimited"`
+	Active    bool `json:"active"`
 }
 
 // RefOf returns the reference of a package.
 func RefOf(p Package) PackageRef {
-	return PackageRef{ID: p.ID, Code: p.Code, Name: p.Name, ListingLimit: p.ListingLimit, Active: p.Active}
+	return PackageRef{ID: p.ID, Code: p.Code, Name: p.Name, ListingLimit: p.ListingLimit, Unlimited: p.Unlimited, Active: p.Active}
 }
 
 func refPtr(p *Package) *PackageRef {
@@ -210,6 +212,10 @@ func usageOf(market MarketView, r Resolved, live []time.Time) MarketUsage {
 	if r.Package == nil {
 		u.Basis = BasisNone
 		u.Message = "No listing limit applies in this market."
+		return u
+	}
+	if r.Package.Unlimited {
+		u.Message = fmt.Sprintf("%d active listings on the %s package, which has no listing limit.", u.Used, r.Package.Name)
 		return u
 	}
 	limit := r.Package.ListingLimit

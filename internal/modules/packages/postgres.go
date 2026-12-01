@@ -54,12 +54,12 @@ func lockAccount(ctx context.Context, q querier, acct Account, market string) er
 }
 
 const packageColumns = `p.id, p.market_code, p.code, p.name, p.description, p.listing_limit, p.active, p.is_default, p.sort_order,
-	p.created_by, p.created_at, p.updated_at`
+	p.created_by, p.created_at, p.updated_at, p.unlimited, p.plan_id`
 
 func scanPackage(row pgx.CollectableRow) (Package, error) {
 	var p Package
 	err := row.Scan(&p.ID, &p.MarketCode, &p.Code, &p.Name, &p.Description, &p.ListingLimit, &p.Active, &p.Default, &p.Sort,
-		&p.CreatedBy, &p.CreatedAt, &p.UpdatedAt)
+		&p.CreatedBy, &p.CreatedAt, &p.UpdatedAt, &p.Unlimited, &p.PlanID)
 	p.CreatedAt, p.UpdatedAt = p.CreatedAt.UTC(), p.UpdatedAt.UTC()
 	return p, err
 }
@@ -200,9 +200,9 @@ func (s *PostgresStore) CreatePackage(ctx context.Context, p Package, audit admi
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO listing_packages (id, market_code, code, name, description, listing_limit, active, is_default, sort_order,
-				created_by, created_at, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-			p.ID, p.MarketCode, p.Code, p.Name, p.Description, p.ListingLimit, p.Active, p.Default, p.Sort, p.CreatedBy, p.CreatedAt, p.UpdatedAt); err != nil {
+				created_by, created_at, updated_at, unlimited)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+			p.ID, p.MarketCode, p.Code, p.Name, p.Description, p.ListingLimit, p.Active, p.Default, p.Sort, p.CreatedBy, p.CreatedAt, p.UpdatedAt, p.Unlimited); err != nil {
 			if duplicate(err) {
 				return ErrCodeTaken
 			}
@@ -232,8 +232,8 @@ func (s *PostgresStore) ChangePackage(ctx context.Context, id uuid.UUID, change 
 		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE listing_packages SET name = $2, description = $3, listing_limit = $4, active = $5, is_default = $6, sort_order = $7,
-				updated_at = $8 WHERE id = $1`,
-			p.ID, p.Name, p.Description, p.ListingLimit, p.Active, p.Default, p.Sort, p.UpdatedAt); err != nil {
+				updated_at = $8, unlimited = $9 WHERE id = $1`,
+			p.ID, p.Name, p.Description, p.ListingLimit, p.Active, p.Default, p.Sort, p.UpdatedAt, p.Unlimited); err != nil {
 			return fmt.Errorf("update package: %w", err)
 		}
 		if err := writePrices(ctx, tx, p); err != nil {
@@ -488,6 +488,9 @@ func GrantInvoiceTx(ctx context.Context, tx pgx.Tx, g InvoiceGrant) (bool, error
 		return false, nil
 	}
 	pkgs, err := readPackages(ctx, tx, `p.market_code = $1 AND p.code = $2 AND p.active`, g.MarketCode, g.PackageCode)
+	if err == nil && len(pkgs) == 0 && g.Mirror != nil && g.Mirror.Active {
+		pkgs, err = createMirror(ctx, tx, g.MarketCode, *g.Mirror, g.At)
+	}
 	if err != nil || len(pkgs) == 0 {
 		return false, err
 	}
@@ -596,17 +599,14 @@ func EnforceTx(ctx context.Context, tx pgx.Tx, acct Account, market string, list
 	if err != nil {
 		return err
 	}
-	if r.Package == nil {
-		return nil
+	if r.Package == nil || r.Package.Unlimited {
+		return CheckLimit(r, 0, acct, market)
 	}
 	live, err := liveListings(ctx, tx, acct, market, listingID, now)
 	if err != nil {
 		return err
 	}
-	if len(live) >= r.Package.ListingLimit {
-		return &QuotaError{Limit: r.Package.ListingLimit, Used: len(live), Package: *r.Package, MarketCode: market, Account: acct}
-	}
-	return nil
+	return CheckLimit(r, len(live), acct, market)
 }
 
 // AccountMarkets implements Store.

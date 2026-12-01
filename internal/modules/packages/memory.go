@@ -343,6 +343,11 @@ func (s *MemoryStore) GrantInvoice(g InvoiceGrant) bool {
 			break
 		}
 	}
+	if pkg == nil && g.Mirror != nil && g.Mirror.Active {
+		made := g.Mirror.pkg(g.MarketCode, g.At)
+		s.putLocked(made)
+		pkg = &made
+	}
 	if pkg == nil {
 		return false
 	}

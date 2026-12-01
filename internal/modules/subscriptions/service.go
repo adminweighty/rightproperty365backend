@@ -199,7 +199,15 @@ func applyPlan(p *Plan, in PlanInput, create bool) error {
 				if _, dup := p.PriceFor(cur, period); dup {
 					fields["prices"] = "one price per currency and period"
 				}
-				p.Prices = append(p.Prices, Price{CurrencyCode: cur, Period: period, Amount: amount})
+				next := Price{CurrencyCode: cur, Period: period, Amount: amount}
+				if raw := strings.TrimSpace(pr.FoundingAmount); raw != "" {
+					founding, ok := ParseAmount(raw)
+					if !ok || CompareAmounts(founding, amount) >= 0 {
+						fields["prices"] = "founding_amount must be a positive amount below the price, as a string"
+					}
+					next.FoundingAmount = founding
+				}
+				p.Prices = append(p.Prices, next)
 			}
 		}
 	}
@@ -215,6 +223,9 @@ func applyPlan(p *Plan, in PlanInput, create bool) error {
 			fields["package_code"] = "must be a listing package code such as BUSINESS (A-Z, 0-9 and _), or empty for none"
 		}
 		p.PackageCode = code
+	}
+	if _, limits := p.Limit(FeatureMaxActiveListings); limits && p.PackageCode == "" {
+		p.PackageCode = packageCodeFor(*p)
 	}
 	if len(fields) > 0 {
 		return &ValidationError{Fields: fields}
@@ -524,11 +535,12 @@ func (s *Service) Request(ctx context.Context, p *auth.Principal, in RequestInpu
 	if !ok {
 		return Subscription{}, &ValidationError{Fields: map[string]string{"market_code": "is not a known country code"}}
 	}
-	price, ok := plan.PriceFor(currency, period)
-	if !ok {
-		return Subscription{}, ErrPriceMissing
-	}
 	now := s.now()
+	price, err := s.chargeFor(ctx, plan, currency, period, sub.Kind, sub.ID, now)
+	if err != nil {
+		return Subscription{}, err
+	}
+	currency = price.Currency
 	number, err := s.d.Store.NextInvoiceNumber(ctx, now.Year())
 	if err != nil {
 		return Subscription{}, err
@@ -536,7 +548,7 @@ func (s *Service) Request(ctx context.Context, p *auth.Principal, in RequestInpu
 	requester := p.UserID
 	x := Subscription{ID: uuid.New(), InvoiceNumber: number, PlanID: plan.ID, PlanName: plan.Name, Period: period, Status: StatusPendingPayment,
 		SubscriberKind: sub.Kind, SubscriberID: sub.ID, SubscriberName: sub.Name, RequestedBy: &requester, RequestedByName: p.Name,
-		MarketCode: market, CurrencyCode: currency, Amount: price.Amount, CreatedAt: now, UpdatedAt: now}
+		MarketCode: market, CurrencyCode: currency, Amount: price.Amount, Founding: price.Founding, CreatedAt: now, UpdatedAt: now}
 	if sub.Kind == KindOrganisation {
 		org := sub.ID
 		x.OrganisationID = &org
@@ -640,9 +652,9 @@ func (s *Service) Renew(ctx context.Context, p *auth.Principal, id uuid.UUID, in
 	if plan.Status != PlanActive {
 		return Subscription{}, ErrPlanNotAvailable
 	}
-	price, ok := plan.PriceFor(cur.CurrencyCode, period)
-	if !ok {
-		return Subscription{}, ErrPriceMissing
+	price, err := s.chargeFor(ctx, plan, cur.CurrencyCode, period, cur.SubscriberKind, cur.SubscriberID, now)
+	if err != nil {
+		return Subscription{}, err
 	}
 	number, err := s.d.Store.NextInvoiceNumber(ctx, now.Year())
 	if err != nil {
@@ -651,7 +663,7 @@ func (s *Service) Renew(ctx context.Context, p *auth.Principal, id uuid.UUID, in
 	requester, of := p.UserID, cur.ID
 	x := Subscription{ID: uuid.New(), InvoiceNumber: number, PlanID: plan.ID, PlanName: plan.Name, Period: period, Status: StatusPendingPayment,
 		SubscriberKind: cur.SubscriberKind, SubscriberID: cur.SubscriberID, SubscriberName: cur.SubscriberName, OrganisationID: cur.OrganisationID,
-		RequestedBy: &requester, RequestedByName: p.Name, MarketCode: cur.MarketCode, CurrencyCode: cur.CurrencyCode, Amount: price.Amount,
+		RequestedBy: &requester, RequestedByName: p.Name, MarketCode: cur.MarketCode, CurrencyCode: price.Currency, Amount: price.Amount, Founding: price.Founding,
 		RenewalOf: &of, CreatedAt: now, UpdatedAt: now}
 	ev := NewEvent(x.ID, ActionRenewalRequested, ActorSubscriber, p.UserID, p.Name, "Renewal of "+cur.InvoiceNumber, now)
 	err = s.d.Store.CreateSubscription(ctx, x, ev, func(existing []Subscription) error {
@@ -810,9 +822,17 @@ func (s *Service) activate(ctx context.Context, id uuid.UUID, by recorder, pay P
 		}
 	}
 	packageCode := ""
+	var mirror *PlanMirror
 	if plan, err := s.d.Store.Plan(ctx, cur.PlanID); err == nil {
 		packageCode = plan.PackageCode
+		if m, ok := MirrorOf(plan); ok {
+			mirror = &m
+		}
 	} else if !errors.Is(err, ErrPlanNotFound) {
+		return Detail{}, err
+	}
+	founding, err := s.d.Store.Founding(ctx, cur.SubscriberKind, cur.SubscriberID)
+	if err != nil {
 		return Detail{}, err
 	}
 	if by.userID != uuid.Nil {
@@ -846,7 +866,12 @@ func (s *Service) activate(ctx context.Context, id uuid.UUID, by recorder, pay P
 			NewEvent(x.ID, ActionActivated, by.actorType, by.userID, by.name, "", now),
 		}, Audit: &audit, Outbox: EventActivated}
 		if packageCode != "" {
-			ch.Entitlement = &Entitlement{Grant: true, PackageCode: packageCode}
+			ch.Entitlement = &Entitlement{Grant: true, PackageCode: packageCode, Mirror: mirror}
+		}
+		// A founding invoice paid: the subscriber takes a place (kept if they hold one).
+		if x.Founding && !founding.Member {
+			until := foundingLock(founding.Offer, now)
+			ch.ClaimFounding = &until
 		}
 		return ch, nil
 	}); err != nil {

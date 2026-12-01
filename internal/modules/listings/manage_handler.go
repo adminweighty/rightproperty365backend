@@ -71,6 +71,7 @@ func (h *ManageHandler) fail(w http.ResponseWriter, r *http.Request, err error) 
 	var state *StateError
 	var tooLarge *http.MaxBytesError
 	var quota *packages.QuotaError
+	var noPackage *packages.NoPackageError
 	switch {
 	case errors.As(err, &verr):
 		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeValidationFailed, "Some fields need your attention.", verr.Fields)
@@ -89,6 +90,9 @@ func (h *ManageHandler) fail(w http.ResponseWriter, r *http.Request, err error) 
 	case errors.As(err, &quota):
 		message, details := h.mg.QuotaAnswer(r.Context(), quota)
 		packages.WriteDetails(w, r, http.StatusConflict, packages.CodeQuotaReached, message, details)
+	case errors.As(err, &noPackage):
+		message, details := h.mg.NoPackageAnswer(r.Context(), noPackage)
+		packages.WriteDetails(w, r, http.StatusConflict, packages.CodePackageRequired, message, details)
 	case errors.Is(err, ErrNotFound):
 		httpx.WriteError(w, r, http.StatusNotFound, CodeListingNotFound, "This listing does not exist.", nil)
 	case errors.Is(err, ErrForbidden):

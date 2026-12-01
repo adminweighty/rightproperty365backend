@@ -136,18 +136,20 @@ type paymentView struct {
 
 // View is a subscription in the API.
 type View struct {
-	ID              uuid.UUID    `json:"id"`
-	InvoiceNumber   string       `json:"invoice_number"`
-	PlanID          uuid.UUID    `json:"plan_id"`
-	PlanName        string       `json:"plan_name"`
-	Period          string       `json:"period"`
-	Status          string       `json:"status"`
-	Subscriber      Subscriber   `json:"subscriber"`
-	OrganisationID  *uuid.UUID   `json:"organisation_id"`
-	RequestedBy     personRef    `json:"requested_by"`
-	MarketCode      string       `json:"market_code"`
-	CurrencyCode    string       `json:"currency_code"`
-	Amount          string       `json:"amount"`
+	ID             uuid.UUID  `json:"id"`
+	InvoiceNumber  string     `json:"invoice_number"`
+	PlanID         uuid.UUID  `json:"plan_id"`
+	PlanName       string     `json:"plan_name"`
+	Period         string     `json:"period"`
+	Status         string     `json:"status"`
+	Subscriber     Subscriber `json:"subscriber"`
+	OrganisationID *uuid.UUID `json:"organisation_id"`
+	RequestedBy    personRef  `json:"requested_by"`
+	MarketCode     string     `json:"market_code"`
+	CurrencyCode   string     `json:"currency_code"`
+	Amount         string     `json:"amount"`
+	// Founding: invoiced at the founding price (API 0.63.0).
+	Founding        bool         `json:"founding"`
 	RenewalOf       *uuid.UUID   `json:"renewal_of"`
 	StartsAt        *time.Time   `json:"starts_at"`
 	EndsAt          *time.Time   `json:"ends_at"`
@@ -182,7 +184,7 @@ func optional(s string) *string {
 func ViewOf(x Subscription, now time.Time) View {
 	v := View{ID: x.ID, InvoiceNumber: x.InvoiceNumber, PlanID: x.PlanID, PlanName: x.PlanName, Period: x.Period, Status: x.EffectiveStatus(now),
 		Subscriber: Subscriber{Kind: x.SubscriberKind, ID: x.SubscriberID, Name: x.SubscriberName}, OrganisationID: x.OrganisationID,
-		RequestedBy: personRef{ID: x.RequestedBy, Name: x.RequestedByName}, MarketCode: x.MarketCode, CurrencyCode: x.CurrencyCode, Amount: x.Amount,
+		RequestedBy: personRef{ID: x.RequestedBy, Name: x.RequestedByName}, MarketCode: x.MarketCode, CurrencyCode: x.CurrencyCode, Amount: x.Amount, Founding: x.Founding,
 		RenewalOf: x.RenewalOf, StartsAt: x.StartsAt, EndsAt: x.EndsAt, ActivatedAt: x.ActivatedAt, RejectedAt: x.RejectedAt,
 		RejectionReason: optional(x.RejectionReason), CancelledAt: x.CancelledAt, CancelReason: optional(x.CancelReason), CancelledBy: optional(x.CancelledBy),
 		RefundDue: x.RefundDue, RefundNote: optional(x.RefundNote), ExpiredAt: x.ExpiredAt, CreatedAt: x.CreatedAt, UpdatedAt: x.UpdatedAt}
