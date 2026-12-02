@@ -15,11 +15,25 @@ import (
 
 // The lifetimes of an administrator's session by how it was handed over, and
 // the switch that keeps administrator sessions in the website only.
-func TestAdminAppSessionRules(t *testing.T) {
+// Both stores: the Postgres one has the tables' own rules (migration 0065 lifted the two that kept
+// an administrator's challenge and session cookie-only).
+func TestAdminAppSessionRules(t *testing.T) { adminAppSessionRules(t, NewMemoryStore()) }
+
+func TestAdminAppSessionRulesPostgres(t *testing.T) {
+	adminAppSessionRules(t, NewPostgresStore(openTestDatabase(t)))
+}
+
+// adminStore is a Store that can also make an administrator (both stores can).
+type adminStore interface {
+	Store
+	CreatePlatformAdmin(ctx context.Context, a NewPlatformAdmin) error
+}
+
+func adminAppSessionRules(t *testing.T, store adminStore) {
+	t.Helper()
 	ctx := context.Background()
 	now := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
 	clock := now
-	store := NewMemoryStore()
 	newSvc := func(opts ...Option) *Service {
 		t.Helper()
 		svc, err := NewService(store, nopMailer{}, slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -47,7 +61,7 @@ func TestAdminAppSessionRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	admin := NewPlatformAdmin{ID: uuid.New(), Name: "App Admin", Email: "app.admin@example.test", PasswordHash: hash,
+	admin := NewPlatformAdmin{ID: uuid.New(), Name: "App Admin", Email: "app.admin." + uuid.NewString()[:8] + "@example.test", PasswordHash: hash,
 		Role: auth.PlatformAdmin, CreatedAt: now}
 	if err := store.CreatePlatformAdmin(ctx, admin); err != nil {
 		t.Fatal(err)
