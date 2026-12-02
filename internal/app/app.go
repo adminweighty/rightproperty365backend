@@ -1595,7 +1595,7 @@ func NewRouter(d Deps) (http.Handler, error) {
 			r.With(auth.RequirePlatformRole(accounts.AuditRoles()...)).Get("/audit", accountsH.Audit)
 
 			// Subscription plans: read by whoever reads subscriptions, changed
-			// by SUPER_ADMIN and FINANCE_ADMIN.
+			// by SUPER_ADMIN, FINANCE_ADMIN and PLATFORM_ADMIN (API 0.65.1).
 			r.Route("/subscription-plans", func(r chi.Router) {
 				r.Use(auth.RequirePlatformRole(subscriptions.ReadRoles()...))
 				r.Get("/", subscriptionsH.AdminPlans)

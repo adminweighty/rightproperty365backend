@@ -18,8 +18,12 @@ import (
 	"rightproperty365.com/backend/internal/platform/auth"
 )
 
-// PlanAdminRoles manage the plans: SUPER_ADMIN and FINANCE_ADMIN.
-func PlanAdminRoles() []string { return []string{auth.PlatformSuperAdmin, auth.PlatformFinanceAdmin} }
+// PlanAdminRoles manage the plans (the pricing packages) and the founding
+// offer: SUPER_ADMIN, FINANCE_ADMIN and, since API 0.65.1, PLATFORM_ADMIN.
+// Money decisions (payments, approvals, refunds) stay with DecisionRoles.
+func PlanAdminRoles() []string {
+	return []string{auth.PlatformSuperAdmin, auth.PlatformFinanceAdmin, auth.PlatformAdmin}
+}
 
 // ReadRoles may list and open subscriptions: SUPER_ADMIN, FINANCE_ADMIN,
 // PLATFORM_ADMIN and SUPPORT (read-only for the last two).

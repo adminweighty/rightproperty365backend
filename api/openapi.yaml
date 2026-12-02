@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: RightProperty365 API
-  version: 0.65.0
+  version: 0.65.1
   summary: Global property marketplace API (every country; Zimbabwe and the United Kingdom first).
   description: |
     Versioned REST API for RightProperty365.
@@ -14830,7 +14830,7 @@ paths:
     post:
       tags: [admin, subscriptions]
       operationId: adminCreatePlan
-      summary: Create a plan (SUPER_ADMIN, FINANCE_ADMIN; new in 0.25.0)
+      summary: Create a plan (SUPER_ADMIN, FINANCE_ADMIN, PLATFORM_ADMIN since 0.65.1; new in 0.25.0)
       description: |
         Required: `name`, `subscriber_kind`, `eligible_roles` (professional account roles only:
         never `CONSUMER` or `TENANT`), and at least one price (one per currency and period;
@@ -14880,7 +14880,7 @@ paths:
     patch:
       tags: [admin, subscriptions]
       operationId: adminUpdatePlan
-      summary: Change a plan (SUPER_ADMIN, FINANCE_ADMIN; new in 0.25.0)
+      summary: Change a plan (SUPER_ADMIN, FINANCE_ADMIN, PLATFORM_ADMIN since 0.65.1; new in 0.25.0)
       description: |
         Every field is optional; `prices`, `features`, `benefits` and `eligible_roles` replace the
         whole list. Subscriptions already requested keep the name, period and amount they were
@@ -14918,7 +14918,7 @@ paths:
     post:
       tags: [admin, subscriptions]
       operationId: adminRetirePlan
-      summary: Retire a plan (SUPER_ADMIN, FINANCE_ADMIN; new in 0.25.0)
+      summary: Retire a plan (SUPER_ADMIN, FINANCE_ADMIN, PLATFORM_ADMIN since 0.65.1; new in 0.25.0)
       description: It is no longer offered, requested or renewed; subscriptions already taken run to their end. Plans are never deleted.
       security:
         - cookieSession: []
@@ -18318,7 +18318,7 @@ paths:
     put:
       tags: [admin, subscriptions]
       operationId: adminSetFoundingOffer
-      summary: Change the founding offer (SUPER_ADMIN, FINANCE_ADMIN; new in 0.63.0)
+      summary: Change the founding offer (SUPER_ADMIN, FINANCE_ADMIN, PLATFORM_ADMIN since 0.65.1; new in 0.63.0)
       description: |
         Every field is optional. Members keep the lock they were given; a new `lock_months` applies to places taken
         from now on. Lowering `places` below `taken` closes the offer to new subscribers.
