@@ -84,7 +84,7 @@ func isSuperAdmin(p *auth.Principal) bool {
 		return false
 	}
 	for _, r := range p.PlatformRoles {
-		if r.Role == auth.PlatformSuperAdmin {
+		if auth.IsFullAdmin(r.Role) {
 			return true
 		}
 	}

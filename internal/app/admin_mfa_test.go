@@ -405,9 +405,12 @@ func TestAdminMFASuperAdminReset(t *testing.T) {
 	if st := decode[mfaStatusBody](t, e.get(path, super)); !st.Enrolled {
 		t.Fatalf("status = %+v", st)
 	}
-	// Only a SUPER_ADMIN; never one's own; a reason is required.
-	wantError(t, e.get(path, pat), http.StatusForbidden, "FORBIDDEN")
-	wantError(t, e.post("/v1/admin/users/"+identity.SeedAdminUserID.String()+"/mfa/reset", obj{"reason": "Lost phone"}, pat), http.StatusForbidden, "FORBIDDEN")
+	// Only a SUPER_ADMIN or a PLATFORM_ADMIN (API 0.66.0); never one's own; a reason is required.
+	support := browser(e.adminLogin(devseed.SupportEmail, seedPassword, nextIP()))
+	wantError(t, e.get(path, support), http.StatusForbidden, "FORBIDDEN")
+	wantError(t, e.post("/v1/admin/users/"+identity.SeedAdminUserID.String()+"/mfa/reset", obj{"reason": "Lost phone"}, support), http.StatusForbidden, "FORBIDDEN")
+	wantStatus(t, e.get(path, pat), http.StatusOK)
+	wantError(t, e.post(path+"/reset", obj{"reason": "Lost phone"}, pat), http.StatusForbidden, "FORBIDDEN")
 	wantError(t, e.post("/v1/admin/users/"+identity.SeedAdminUserID.String()+"/mfa/reset", obj{"reason": "Lost phone"}, super), http.StatusForbidden, "FORBIDDEN")
 	wantError(t, e.post(path+"/reset", obj{"reason": " "}, super), http.StatusBadRequest, "VALIDATION_FAILED")
 	wantError(t, e.post("/v1/admin/users/"+uuid.NewString()+"/mfa/reset", obj{"reason": "Lost phone"}, super), http.StatusNotFound, "NOT_FOUND")

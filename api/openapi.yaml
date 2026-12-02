@@ -1,12 +1,14 @@
 openapi: 3.1.0
 info:
   title: RightProperty365 API
-  version: 0.65.1
+  version: 0.66.0
   summary: Global property marketplace API (every country; Zimbabwe and the United Kingdom first).
   description: |
     Versioned REST API for RightProperty365.
 
     Conventions
+    - Since 0.66.0 a `PLATFORM_ADMIN` may do everything a `SUPER_ADMIN` may (and so everything a
+      `FINANCE_ADMIN` may): wherever an operation names the roles it accepts, read `PLATFORM_ADMIN` as included.
     - Every error response uses the `ErrorEnvelope` shape. Branch on `error.code`, not on `error.message`.
     - Every response carries an `X-Request-Id` header. Clients may supply their own
       (1-128 characters of `A-Z a-z 0-9 . _ -`); otherwise one is generated. The same value is

@@ -157,12 +157,12 @@ func TestAdminSuspendAndReactivate(t *testing.T) {
 	wantStatus(t, e.get("/v1/listings/"+slug), http.StatusOK)
 	wantStatus(t, e.get("/v1/me", browser(e.loginCookie(devseed.SellerEmail, seedPassword))), http.StatusOK)
 
-	// Never one's own account; an administrator account only by a SUPER_ADMIN.
+	// Never one's own account. An administrator's account: by a SUPER_ADMIN or,
+	// since API 0.66.0, a PLATFORM_ADMIN (who has a super administrator's access).
 	wantError(t, e.post("/v1/admin/users/"+devseed.PlatformAdminID.String()+"/suspend", obj{"reason": "Testing myself"}, admin),
 		http.StatusForbidden, accounts.CodeSelfActionForbidden)
-	wantError(t, e.post("/v1/admin/users/"+devseed.SupportID.String()+"/suspend", obj{"reason": "Testing a colleague"}, admin),
-		http.StatusForbidden, accounts.CodeAdminAccountProtected)
-	wantStatus(t, e.post("/v1/admin/users/"+devseed.SupportID.String()+"/suspend", obj{"reason": "Left the company"},
+	wantStatus(t, e.post("/v1/admin/users/"+devseed.SupportID.String()+"/suspend", obj{"reason": "Left the company"}, admin), http.StatusOK)
+	wantStatus(t, e.post("/v1/admin/users/"+devseed.FinanceAdminID.String()+"/suspend", obj{"reason": "Left the company"},
 		e.asAdmin(identity.SeedAdminEmail)), http.StatusOK)
 }
 

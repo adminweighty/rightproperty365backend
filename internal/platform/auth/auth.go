@@ -205,8 +205,14 @@ func (p *Principal) OrganisationIDs(roles ...string) []uuid.UUID {
 	return ids
 }
 
+// IsFullAdmin reports whether a platform role may do everything an
+// administrator can do: SUPER_ADMIN and, since API 0.66.0, PLATFORM_ADMIN
+// (the owner's decision: platform administrators have the access of super
+// administrators and finance administrators).
+func IsFullAdmin(role string) bool { return role == PlatformSuperAdmin || role == PlatformAdmin }
+
 // HasPlatformRole reports whether the principal may ACT with one of roles: it
-// must hold the role (in any market; SUPER_ADMIN satisfies every check) AND be
+// must hold the role (in any market; SUPER_ADMIN and PLATFORM_ADMIN satisfy every check) AND be
 // signed in through the administrator login (admin-scope session). A platform
 // role on a customer-scope session grants nothing. Neither does an
 // enrolment-only session (MFAEnrolmentOnly). Handlers acting on market
@@ -216,7 +222,7 @@ func (p *Principal) HasPlatformRole(roles ...string) bool {
 		return false
 	}
 	for _, r := range p.PlatformRoles {
-		if r.Role == PlatformSuperAdmin || slices.Contains(roles, r.Role) {
+		if IsFullAdmin(r.Role) || slices.Contains(roles, r.Role) {
 			return true
 		}
 	}
