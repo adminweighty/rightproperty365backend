@@ -1620,7 +1620,7 @@ func TestAccountRoleGroupsAndLabels(t *testing.T) {
 	want := []string{
 		"1 PROPERTY_SEEKERS/Property Seekers: CONSUMER=Prospective Buyer",
 		"1 PROPERTY_SEEKERS/Property Seekers: TENANT=Prospective Tenant",
-		"2 REAL_ESTATE_PROFESSIONALS/Real Estate Professionals: AGENT=Estate Agent",
+		"2 REAL_ESTATE_PROFESSIONALS/Real Estate Professionals: AGENT=Independent Agent",
 		"2 REAL_ESTATE_PROFESSIONALS/Real Estate Professionals: SALES_AGENT=Sales Agent",
 		"2 REAL_ESTATE_PROFESSIONALS/Real Estate Professionals: LETTINGS_AGENT=Lettings Agent",
 		"2 REAL_ESTATE_PROFESSIONALS/Real Estate Professionals: PROPERTY_MANAGER=Property Manager",

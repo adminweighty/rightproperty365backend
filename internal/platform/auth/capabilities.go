@@ -181,7 +181,7 @@ func MembershipRoleLabel(organisationKind, role string) string {
 		case RoleManager:
 			return "Agency Administrator"
 		case RoleAgent:
-			return "Estate Agent"
+			return "Independent Agent"
 		case RoleStaff:
 			return "Agency Staff"
 		}
@@ -192,7 +192,7 @@ func MembershipRoleLabel(organisationKind, role string) string {
 	case RoleManager:
 		return "Manager"
 	case RoleAgent:
-		return "Estate Agent"
+		return "Independent Agent"
 	case RoleStaff:
 		return "Staff"
 	}

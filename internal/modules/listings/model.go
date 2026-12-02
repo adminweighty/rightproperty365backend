@@ -329,7 +329,7 @@ type AdvertiserDisplay struct {
 // AgentDisplay is the assigned agent of a listing as a person, for a detail page.
 type AgentDisplay struct {
 	Name string `json:"name"`
-	// RoleLabel is "Estate Agent", or "Sales Agent" / "Lettings Agent" for an
+	// RoleLabel is "Independent Agent", or "Sales Agent" / "Lettings Agent" for an
 	// agent with that specialism.
 	RoleLabel string `json:"role_label"`
 	// Verified is true only when the agent's own profile is verified AND the

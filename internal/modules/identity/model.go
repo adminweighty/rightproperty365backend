@@ -355,7 +355,7 @@ type MembershipView struct {
 	OrganisationKind string    `json:"organisation_kind"`
 	MarketCode       string    `json:"market_code"`
 	Role             string    `json:"role"`
-	// RoleLabel is how Role is shown: "Agency Principal", "Estate Agent", ...
+	// RoleLabel is how Role is shown: "Agency Principal", "Independent Agent", ...
 	RoleLabel string `json:"role_label"`
 	// BranchID is the branch the member is pinned to (API 0.61.1): they see
 	// only that branch's objects and those with no branch. Null: the whole

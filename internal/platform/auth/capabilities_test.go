@@ -74,9 +74,9 @@ func TestCapabilities(t *testing.T) {
 	}
 
 	labels := map[[2]string]string{
-		{KindAgency, RoleOwner}: "Agency Principal", {KindAgency, RoleManager}: "Agency Administrator", {KindAgency, RoleAgent}: "Estate Agent",
+		{KindAgency, RoleOwner}: "Agency Principal", {KindAgency, RoleManager}: "Agency Administrator", {KindAgency, RoleAgent}: "Independent Agent",
 		{KindAgency, RoleStaff}: "Agency Staff", {KindLawFirm, RoleOwner}: "Principal", {KindHost, RoleManager}: "Manager",
-		{KindLawFirm, RoleAgent}: "Estate Agent", {KindDeveloper, RoleStaff}: "Staff",
+		{KindLawFirm, RoleAgent}: "Independent Agent", {KindDeveloper, RoleStaff}: "Staff",
 	}
 	for k, want := range labels {
 		if got := MembershipRoleLabel(k[0], k[1]); got != want {

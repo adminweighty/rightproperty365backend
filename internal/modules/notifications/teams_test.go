@@ -92,7 +92,7 @@ func TestInvitationEmail(t *testing.T) {
 	f := newFixture(t)
 	token := "not-a-real-invitation-token"
 	if err := f.mailer.SendInvitation(context.Background(), "new.agent@example.com", teams.InvitationMail{
-		Token: token, OrganisationName: "Sample Estates", RoleLabel: "Estate Agent", InviterName: "Rudo Moyo",
+		Token: token, OrganisationName: "Sample Estates", RoleLabel: "Independent Agent", InviterName: "Rudo Moyo",
 		ExpiresAt: time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC),
 	}); err != nil {
 		t.Fatal(err)

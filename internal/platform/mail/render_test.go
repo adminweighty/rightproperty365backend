@@ -218,7 +218,7 @@ func TestWelcomeListsRolesAndWhichArePending(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"  - Prospective Buyer: active", "  - Landlord: waiting for verification", "  - Estate Agent: waiting for verification", "does not give access"} {
+	for _, want := range []string{"  - Prospective Buyer: active", "  - Landlord: waiting for verification", "  - Independent Agent: waiting for verification", "does not give access"} {
 		if !strings.Contains(msg.Text, want) {
 			t.Fatalf("text lacks %q:\n%s", want, msg.Text)
 		}

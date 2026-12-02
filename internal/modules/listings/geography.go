@@ -98,7 +98,7 @@ func categoryKeywords(ctx context.Context, labels Labels) (map[string]string, er
 }
 
 // Reference sets behind an advertiser's role label: what a business is
-// ("Real Estate Agency", "Law Firm") and what a person is ("Estate Agent",
+// ("Real Estate Agency", "Law Firm") and what a person is ("Independent Agent",
 // "Landlord").
 const (
 	SetOrganisationKinds = "organisation_kinds"

@@ -741,7 +741,7 @@ func TestAdvertiserDisplay(t *testing.T) {
 	want := map[string]string{
 		// A business and its assigned agent.
 		"four-bedroom-family-home-borrowdale": "agency|Sample Estates|Tendai Ncube|Real Estate Agency|verified=true|logo=true|agencies/sample-estates" +
-			" / Tendai Ncube|Estate Agent|verified=true|logo=false|agents/tendai-ncube",
+			" / Tendai Ncube|Independent Agent|verified=true|logo=false|agents/tendai-ncube",
 		// A business only (the lister has no agent profile).
 		"three-bedroom-terraced-house-kensington": "agency|Sample Homes London|<null>|Real Estate Agency|verified=true|logo=true|agencies/sample-homes-london",
 		// A host's short stay.
@@ -799,7 +799,7 @@ func TestAdvertiserDisplay(t *testing.T) {
 			`"agent":{"kind":"agents","slug":"tendai-ncube","name":"Tendai Ncube","verified":true,"logo":null},`,
 		`"display":{"name":"Sample Estates","secondary_name":"Tendai Ncube","role_label":"Real Estate Agency","logo":{"url":"` + logoURL + `","width":256,"height":256},` +
 			`"verified":true,"profile":{"kind":"agencies","slug":"sample-estates"}},`,
-		`"agent_display":{"name":"Tendai Ncube","role_label":"Estate Agent","verified":true,"logo":null,"profile":{"kind":"agents","slug":"tendai-ncube"}}}`,
+		`"agent_display":{"name":"Tendai Ncube","role_label":"Independent Agent","verified":true,"logo":null,"profile":{"kind":"agents","slug":"tendai-ncube"}}}`,
 		`"verification":{"advertiser_verified":true,"advertiser_verified_at":"`,
 	} {
 		if !strings.Contains(raw, part) {
@@ -815,7 +815,7 @@ func TestAdvertiserDisplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for specialism, label := range map[string]string{"SALES": "Sales Agent", "LETTINGS": "Lettings Agent", "": "Estate Agent"} {
+	for specialism, label := range map[string]string{"SALES": "Sales Agent", "LETTINGS": "Lettings Agent", "": "Independent Agent"} {
 		tendai.Specialism = specialism
 		e.directory.Put(tendai)
 		if got := e.listing("four-bedroom-family-home-borrowdale").Advertiser.AgentDisplay.RoleLabel; got != label {

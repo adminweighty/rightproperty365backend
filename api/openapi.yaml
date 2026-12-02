@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: RightProperty365 API
-  version: 0.66.1
+  version: 0.67.0
   summary: Global property marketplace API (every country; Zimbabwe and the United Kingdom first).
   description: |
     Versioned REST API for RightProperty365.
@@ -20757,8 +20757,8 @@ components:
         name: { type: string, examples: [Tendai Ncube] }
         role_label:
           type: string
-          description: "The label of `AGENT` in `account_roles` (`Estate Agent`), or of `SALES_AGENT` / `LETTINGS_AGENT` for an agent with that specialism."
-          examples: [Estate Agent]
+          description: "The label of `AGENT` in `account_roles` (`Independent Agent`), or of `SALES_AGENT` / `LETTINGS_AGENT` for an agent with that specialism."
+          examples: [Independent Agent]
         verified: { type: boolean, description: "True only when the agent's own profile is verified and the business is. It does not decide whether the listing is public." }
         logo:
           oneOf:
@@ -21014,7 +21014,7 @@ components:
             profile: { kind: agencies, slug: sample-estates }
           agent_display:
             name: Tendai Ncube
-            role_label: Estate Agent
+            role_label: Independent Agent
             verified: true
             logo: null
             profile: { kind: agents, slug: tendai-ncube }
@@ -21704,7 +21704,7 @@ components:
       x-labels:
         CONSUMER: Prospective Buyer
         TENANT: Prospective Tenant
-        AGENT: Estate Agent
+        AGENT: Independent Agent
         SALES_AGENT: Sales Agent
         LETTINGS_AGENT: Lettings Agent
         PROPERTY_MANAGER: Property Manager
@@ -22161,8 +22161,8 @@ components:
           type: string
           description: |
             How `role` is shown. In an agency: OWNER "Agency Principal", MANAGER "Agency
-            Administrator", AGENT "Estate Agent", STAFF "Agency Staff". In any other
-            organisation: OWNER "Principal", MANAGER "Manager", AGENT "Estate Agent", STAFF "Staff".
+            Administrator", AGENT "Independent Agent", STAFF "Agency Staff". In any other
+            organisation: OWNER "Principal", MANAGER "Manager", AGENT "Independent Agent", STAFF "Staff".
           examples: [Agency Principal]
         branch_id:
           type: [string, "null"]
@@ -23409,7 +23409,7 @@ components:
           enum: [OWNER, MANAGER, AGENT, STAFF]
         role_label:
           type: string
-          description: In an agency `Agency Principal`, `Agency Administrator`, `Estate Agent`, `Agency Staff`; elsewhere `Principal`, `Manager`, `Estate Agent`, `Staff`.
+          description: In an agency `Agency Principal`, `Agency Administrator`, `Independent Agent`, `Agency Staff`; elsewhere `Principal`, `Manager`, `Independent Agent`, `Staff`.
         job_title:
           type: [string, "null"]
           description: New in 0.23.0.

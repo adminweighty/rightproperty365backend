@@ -450,7 +450,7 @@ func TestAccountNotifications(t *testing.T) {
 		}
 		m := f.sender.byKind("welcome")[0]
 		for _, want := range []string{
-			"Hello Rudo Ncube,", "  - Prospective Buyer: active\n  - Estate Agent: waiting for verification\n  - Landlord: waiting for verification",
+			"Hello Rudo Ncube,", "  - Prospective Buyer: active\n  - Independent Agent: waiting for verification\n  - Landlord: waiting for verification",
 			"does not give access to agency or business tools", publicURL + "/account",
 		} {
 			if !strings.Contains(m.Text, want) {

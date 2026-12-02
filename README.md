@@ -2985,7 +2985,7 @@ Every public profile can have a logo; for an agent it is their photo. Listings s
 "display": {"name": "Sample Estates", "secondary_name": "Tendai Ncube", "role_label": "Real Estate Agency",
             "logo": {"url": "/v1/directory/agencies/sample-estates/logo?v=3f2a9c0d1b7e", "width": 256, "height": 256},
             "verified": true, "profile": {"kind": "agencies", "slug": "sample-estates"}},
-"agent_display": {"name": "Tendai Ncube", "role_label": "Estate Agent", "verified": true, "logo": null,
+"agent_display": {"name": "Tendai Ncube", "role_label": "Independent Agent", "verified": true, "logo": null,
                   "profile": {"kind": "agents", "slug": "tendai-ncube"}}
 ```
 
@@ -3436,7 +3436,7 @@ four roles were added. All of it is reference data (`GET /v1/reference/account_r
 | --- | --- | --- | --- | --- |
 | Property Seekers | `CONSUMER` | Prospective Buyer | no | (no onboarding) |
 | | `TENANT` | Prospective Tenant | no | (no onboarding) |
-| Real Estate Professionals | `AGENT` | Estate Agent | yes | AGENT membership in a verified agency + `agents` profile |
+| Real Estate Professionals | `AGENT` | Independent Agent | yes | AGENT membership in a verified agency + `agents` profile |
 | | `SALES_AGENT` (new) | Sales Agent | yes | as AGENT, profile `specialism` SALES |
 | | `LETTINGS_AGENT` (new) | Lettings Agent | yes | as AGENT, profile `specialism` LETTINGS |
 | | `PROPERTY_MANAGER` (new) | Property Manager | yes | organisation `PROPERTY_MANAGER` + OWNER + `property-managers` profile |
@@ -3469,7 +3469,7 @@ sessions").
 | Directory (`GET /v1/reference/directory_kinds`) | Label | Singular |
 | --- | --- | --- |
 | `agencies` | Real Estate Agencies | Real Estate Agency |
-| `agents` | Independent Agents (since 0.66.1) | Estate Agent |
+| `agents` | Independent Agents (since 0.66.1) | Independent Agent |
 | `property-managers` | Property Managers | Property Manager |
 | `developers` | Property Developers | Property Developer |
 | `solicitors` (new) | Solicitors | Solicitor |
@@ -3477,8 +3477,8 @@ sessions").
 | `service-providers` | Property Services | Property Service Provider |
 
 Each membership in `GET /v1/me` has a `role_label`: in an agency OWNER is "Agency Principal",
-MANAGER "Agency Administrator", AGENT "Estate Agent", STAFF "Agency Staff"; in any other
-organisation "Principal", "Manager", "Estate Agent", "Staff". `role` itself is unchanged.
+MANAGER "Agency Administrator", AGENT "Independent Agent", STAFF "Agency Staff"; in any other
+organisation "Principal", "Manager", "Independent Agent", "Staff". `role` itself is unchanged.
 
 - **Awaiting the project owner's decision:** the group "Other property businesses" (HOST,
   DEVELOPER, SERVICE_PROVIDER) is not in the functional specification. It is kept as it was.

@@ -418,7 +418,7 @@ func TestMigrationSeedsTheSameReferenceRows(t *testing.T) {
 	sql := ""
 	for _, name := range []string{"0007_reference_data.up.sql", "0009_onboarding.up.sql", "0010_real_estate_roles.up.sql", "0012_locations.up.sql", "0013_uk_short_stays.up.sql", "0015_availability.up.sql",
 		"0016_logos_and_trust.up.sql", "0030_agent_crm.up.sql", "0032_venue_hourly.up.sql", "0037_maintenance.up.sql",
-		"0038_inspections.up.sql", "0046_developments.up.sql", "0067_directory_headings.up.sql"} {
+		"0038_inspections.up.sql", "0046_developments.up.sql", "0067_directory_headings.up.sql", "0068_independent_agent_role.up.sql"} {
 		raw, err := os.ReadFile(filepath.Join("..", "..", "migrations", name))
 		if err != nil {
 			t.Fatal(err)

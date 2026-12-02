@@ -27,7 +27,7 @@ func SampleData(name string) Data {
 		d.Path = "/sign-in"
 	case "welcome":
 		d.Path = "/account"
-		d.Roles = []Role{{Name: "Prospective Buyer"}, {Name: "Landlord", Pending: true}, {Name: "Estate Agent", Pending: true}}
+		d.Roles = []Role{{Name: "Prospective Buyer"}, {Name: "Landlord", Pending: true}, {Name: "Independent Agent", Pending: true}}
 	case "sign-in-code":
 		d.Path, d.Code = "/sign-in", "000000"
 	case "admin-sign-in", "admin-mfa-recovery-code-used", "admin-mfa-reset":
@@ -47,7 +47,7 @@ func SampleData(name string) Data {
 		d.Preview = SafePreview("The geyser is leaking into the ceiling. Can someone come this week? Call me on +263 77 123 4567 or write to tariro@example.com.", 140)
 	case "team-invitation":
 		d.Name, d.Path = "", "/invitations/"+sampleToken
-		d.OrganisationName, d.RoleName, d.JobTitle, d.ActorName = "Sample Estates", "Estate Agent", "Senior negotiator", "Rudo Moyo"
+		d.OrganisationName, d.RoleName, d.JobTitle, d.ActorName = "Sample Estates", "Independent Agent", "Senior negotiator", "Rudo Moyo"
 		d.ExpiresOn = sampleTime.Add(7 * 24 * time.Hour)
 	case "agreement-signing-request", "agreement-reminder":
 		d.Name, d.Path = "Tariro Tenant", "/sign/"+sampleToken

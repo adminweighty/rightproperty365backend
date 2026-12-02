@@ -1152,7 +1152,7 @@ func TestSeedUsersAndMeShape(t *testing.T) {
 		rec := e.get("/v1/me", withCookie(e.loginCookie(identity.SeedAgentEmail, seedPassword)))
 		wantStatus(t, rec, http.StatusOK)
 		want := `"platform_roles":[],"memberships":[{"organisation_id":"` + propertyrequests.SeedOrganisationID.String() +
-			`","organisation_name":"Sample Estates","organisation_kind":"AGENCY","market_code":"ZW","role":"AGENT","role_label":"Estate Agent","branch_id":null}],` +
+			`","organisation_name":"Sample Estates","organisation_kind":"AGENCY","market_code":"ZW","role":"AGENT","role_label":"Independent Agent","branch_id":null}],` +
 			`"account_roles":[{"role":"AGENT","status":"ACTIVE","onboarding_status":null}]`
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Fatalf("body = %s\nwant to contain %s", rec.Body, want)

@@ -174,7 +174,7 @@ func TestMyDashboard(t *testing.T) {
 	t.Run("an agent sees their own share", func(t *testing.T) {
 		d := e.dashboard(tendai)
 		if d.Kind != dashboard.KindProfessional || len(d.Organisations) != 1 || d.Organisations[0].Name != "Sample Estates" ||
-			d.Organisations[0].RoleLabel != "Estate Agent" || d.Organisations[0].CanSeeMembers || !d.Organisations[0].CanManageListings ||
+			d.Organisations[0].RoleLabel != "Independent Agent" || d.Organisations[0].CanSeeMembers || !d.Organisations[0].CanManageListings ||
 			d.Capabilities.SeesTeam || !d.Capabilities.ReceivesRequests || !d.Capabilities.ManagesAppointments || !d.Capabilities.ManagesListings {
 			t.Fatalf("agent: %+v", d)
 		}
@@ -294,7 +294,7 @@ func TestOrganisationMembers(t *testing.T) {
 		}
 		// The manager, then agents by name, then staff; no contact details anywhere.
 		if items[1].(obj)["role_label"] != "Agency Administrator" || items[2].(obj)["name"] != "Chipo Dube" || items[5].(obj)["name"] != "Tendai Ncube" ||
-			items[5].(obj)["role_label"] != "Estate Agent" || items[5].(obj)["is_you"] != false || items[6].(obj)["role_label"] != "Agency Staff" {
+			items[5].(obj)["role_label"] != "Independent Agent" || items[5].(obj)["is_you"] != false || items[6].(obj)["role_label"] != "Agency Staff" {
 			t.Fatalf("members: %s", rec.Body)
 		}
 		if strings.Contains(rec.Body.String(), "@") || strings.Contains(rec.Body.String(), "email") {

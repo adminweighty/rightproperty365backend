@@ -427,7 +427,7 @@ func SafePreview(message string, max int) string {
 var roleNames = map[string]string{
 	"CONSUMER":         "Prospective Buyer",
 	"TENANT":           "Prospective Tenant",
-	"AGENT":            "Estate Agent",
+	"AGENT":            "Independent Agent",
 	"SALES_AGENT":      "Sales Agent",
 	"LETTINGS_AGENT":   "Lettings Agent",
 	"PROPERTY_MANAGER": "Property Manager",

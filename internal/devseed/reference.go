@@ -38,7 +38,7 @@ var (
 // kind codes (URL slugs) are unchanged.
 var directoryKindLabels = map[string][2]string{
 	"agencies":          {"Real Estate Agencies", "Real Estate Agency"},
-	"agents":            {"Independent Agents", "Estate Agent"},
+	"agents":            {"Independent Agents", "Independent Agent"},
 	"developers":        {"Property Developers", "Property Developer"},
 	"property-managers": {"Property Managers", "Property Manager"},
 	"solicitors":        {"Solicitors", "Solicitor"},
@@ -99,7 +99,7 @@ func ReferenceItems() map[string][]reference.Item {
 			role(identity.AccountRoleConsumer, "Prospective Buyer", "Looking for a property to buy.", groupSeekers),
 			role(identity.AccountRoleTenant, "Prospective Tenant", "Looking for a property to rent or lease.", groupSeekers),
 
-			role(identity.AccountRoleAgent, "Estate Agent", "Markets properties, manages enquiries, arranges viewings and handles sales or lettings.", groupProfessionals),
+			role(identity.AccountRoleAgent, "Independent Agent", "Markets properties, manages enquiries, arranges viewings and handles sales or lettings.", groupProfessionals),
 			role(identity.AccountRoleSalesAgent, "Sales Agent", "An estate agent who specialises in properties for sale.", groupProfessionals),
 			role(identity.AccountRoleLettingsAgent, "Lettings Agent", "An estate agent who specialises in rentals and leases.", groupProfessionals),
 			role(identity.AccountRolePropertyManager, "Property Manager", "Manages rental properties, tenants and viewings on behalf of owners.", groupProfessionals),
