@@ -50,6 +50,7 @@ must come from a secret store and never appear in a repository, a log or a ticke
 | `SEED_ALLOW_STAGING` | Must hold the exact opt-in phrase before `seed` touches staging | — | no |
 | `ADMINCTL_PASSWORD` | `adminctl` only: the new administrator's password (or from standard input) | — | **yes** |
 | `LISTING_PACKAGE_REQUIRED` | `true`: an organisation with no pricing package in force cannot make a listing live (409 `LISTING_PACKAGE_REQUIRED`); listings already live stay live, direct owners are not affected (API 0.63.0) | `false` | no |
+| `ADMIN_APP_SESSIONS` | `false`: administrators cannot sign in to the mobile app (`403 ADMIN_APP_SESSIONS_DISABLED`), and app sessions already handed out stop working. App sessions last 12 hours with no idle timeout (API 0.64.0) | `true` | no |
 | `STAMP_DUMP_DIR` | Development tool: write generated stamp images to a directory | — | no |
 | `RP365_TEST_DATABASE_URL` | Tests only: a throwaway PostgreSQL database for contract tests | — | yes |
 

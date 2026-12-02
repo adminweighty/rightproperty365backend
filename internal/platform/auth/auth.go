@@ -158,6 +158,10 @@ type Principal struct {
 	// session's absolute expiry.
 	SessionScope     string
 	SessionExpiresAt time.Time
+	// SessionDelivery is how the session's token was handed over when it was
+	// created: "cookie" or "bearer". An administrator's session is only
+	// accepted the way it was handed over (middleware.go).
+	SessionDelivery string
 	// MFAEnrolmentOnly marks an admin-scope session that may only set up an
 	// authenticator (ADMIN_MFA_REQUIRED is on and the administrator has none).
 	// It grants no platform role: HasPlatformRole is false, and every

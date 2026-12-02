@@ -71,10 +71,11 @@ func (m *Middleware) Authenticate(next http.Handler) http.Handler {
 			return
 		}
 
-		// Admin sessions exist only as cookies. The same token presented as a
-		// bearer credential (which would skip the CSRF origin rule) is not a
-		// valid login.
-		if via == ViaBearer && p.SessionScope == ScopeAdmin {
+		// An administrator's session is accepted only the way it was handed
+		// over. A website session's token presented as a bearer credential
+		// (which would skip the CSRF origin rule) is not a valid login, and
+		// neither is an app session's token planted in a cookie.
+		if p.SessionScope == ScopeAdmin && via != adminVia(p.SessionDelivery) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -90,6 +91,16 @@ func (m *Middleware) Authenticate(next http.Handler) http.Handler {
 		logging.SetUserID(r.Context(), p.UserID.String())
 		next.ServeHTTP(w, r.WithContext(WithPrincipal(r.Context(), p)))
 	})
+}
+
+// adminVia is the way an administrator's session must arrive: as a bearer
+// token for one created for the mobile app (delivery "bearer"), in the
+// cookie for every other.
+func adminVia(delivery string) string {
+	if delivery == "bearer" {
+		return ViaBearer
+	}
+	return ViaCookie
 }
 
 func safeMethod(method string) bool {

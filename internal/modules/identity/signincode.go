@@ -338,7 +338,7 @@ func (s *Service) verifyCode(ctx context.Context, scope, challengeID, code, clie
 		return AuthResult{}, nil, err
 	}
 	res.MFAEnrolmentRequired = enrolmentOnly
-	attrs := []slog.Attr{slog.String("user_id", user.ID.String()), slog.String("ip", clientIP), slog.Bool("demo_code", demo)}
+	attrs := []slog.Attr{slog.String("user_id", user.ID.String()), slog.String("ip", clientIP), slog.Bool("demo_code", demo), slog.String("delivery", c.Delivery)}
 	if scope == auth.ScopeAdmin {
 		s.audit(ctx, slog.LevelInfo, "admin_sign_in", "success", append(attrs, slog.String("email_sha256", emailFingerprint(user.Email)),
 			slog.Bool("mfa_enrolment_only", enrolmentOnly))...)

@@ -2202,27 +2202,65 @@ func TestAdminLoginRefusalsAreIdentical(t *testing.T) {
 	}
 }
 
-func TestAdminLoginIsCookieOnly(t *testing.T) {
+// An administrator's session is accepted only the way it was handed over:
+// the website's in its cookie, the mobile app's as a bearer token (API 0.64.0).
+func TestAdminSessionsByDelivery(t *testing.T) {
 	e := newEnv(t)
 
-	// token_delivery is not part of this endpoint: strict JSON rejects it.
-	rec := e.post("/v1/admin/auth/login", obj{"email": identity.SeedAdminEmail, "password": seedPassword, "token_delivery": "bearer"})
-	wantError(t, rec, http.StatusBadRequest, httpx.CodeInvalidJSON)
-	if sessionCookie(rec) != nil {
-		t.Fatal("no session may be issued")
-	}
 	env := wantError(t, e.post("/v1/admin/auth/login", obj{}), http.StatusBadRequest, httpx.CodeValidationFailed)
 	if len(env.Error.Fields) != 2 {
 		t.Fatalf("fields = %v", env.Error.Fields)
 	}
+	env = wantError(t, e.post("/v1/admin/auth/login", obj{"email": identity.SeedAdminEmail, "password": seedPassword, "token_delivery": "header"}),
+		http.StatusBadRequest, httpx.CodeValidationFailed)
+	if env.Error.Fields["token_delivery"] == "" {
+		t.Fatalf("an unknown delivery is refused by name: %v", env.Error.Fields)
+	}
 
-	// The admin cookie's token presented as a bearer credential is not a login.
-	c := e.adminLogin(identity.SeedAdminEmail, seedPassword)
+	// The website: a cookie, never a token in the body.
+	rec := e.post("/v1/admin/auth/login", obj{"email": identity.SeedAdminEmail, "password": seedPassword})
+	wantStatus(t, rec, http.StatusOK)
+	c := sessionCookie(rec)
+	if c == nil || decode[authBody](t, rec).AccessToken != "" {
+		t.Fatalf("the website's admin session is a cookie only: %s", rec.Body)
+	}
 	wantStatus(t, e.get("/v1/admin/me", withCookie(c)), http.StatusOK)
+	// The cookie's token presented as a bearer credential is not a login.
 	wantError(t, e.get("/v1/admin/me", withBearer(c.Value)), http.StatusUnauthorized, httpx.CodeUnauthenticated)
 	wantError(t, e.get("/v1/me", withBearer(c.Value)), http.StatusUnauthorized, httpx.CodeUnauthenticated)
 	// A cookie-authenticated admin POST still needs an allowlisted Origin.
 	wantError(t, e.post("/v1/auth/logout", nil, withCookie(c)), http.StatusForbidden, httpx.CodeCSRFOrigin)
+
+	// The mobile app: a token in the body, never a cookie.
+	rec = e.post("/v1/admin/auth/login", obj{"email": identity.SeedAdminEmail, "password": seedPassword, "token_delivery": "bearer"})
+	wantStatus(t, rec, http.StatusOK)
+	app := decode[authBody](t, rec)
+	if app.AccessToken == "" || sessionCookie(rec) != nil {
+		t.Fatalf("the app's admin session is a token only: %s", rec.Body)
+	}
+	if rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("an answer that carries a token is never stored: %q", rec.Header().Get("Cache-Control"))
+	}
+	wantStatus(t, e.get("/v1/admin/me", withBearer(app.AccessToken)), http.StatusOK)
+	// The app's token planted in a cookie is not a login.
+	wantError(t, e.get("/v1/admin/me", withCookie(&http.Cookie{Name: c.Name, Value: app.AccessToken})), http.StatusUnauthorized, httpx.CodeUnauthenticated)
+
+	// No idle timeout in the app; the website's session ends after 30 idle minutes.
+	e.now = e.now.Add(31 * time.Minute)
+	wantStatus(t, e.get("/v1/admin/me", withBearer(app.AccessToken)), http.StatusOK)
+	wantError(t, e.get("/v1/admin/me", withCookie(c)), http.StatusUnauthorized, httpx.CodeUnauthenticated)
+	// Hours without a request change nothing, until the 12 hours are up.
+	e.now = e.now.Add(11 * time.Hour)
+	wantStatus(t, e.get("/v1/admin/me", withBearer(app.AccessToken)), http.StatusOK)
+	e.now = e.now.Add(30 * time.Minute)
+	wantError(t, e.get("/v1/admin/me", withBearer(app.AccessToken)), http.StatusUnauthorized, httpx.CodeUnauthenticated)
+
+	// Signing out ends an app session at once (a bearer request needs no Origin).
+	rec = e.post("/v1/admin/auth/login", obj{"email": identity.SeedAdminEmail, "password": seedPassword, "token_delivery": "bearer"})
+	wantStatus(t, rec, http.StatusOK)
+	again := decode[authBody](t, rec).AccessToken
+	wantStatus(t, e.post("/v1/auth/logout", nil, withBearer(again)), http.StatusNoContent)
+	wantError(t, e.get("/v1/admin/me", withBearer(again)), http.StatusUnauthorized, httpx.CodeUnauthenticated)
 }
 
 func TestAdminGate(t *testing.T) {

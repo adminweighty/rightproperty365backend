@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: RightProperty365 API
-  version: 0.63.0
+  version: 0.64.0
   summary: Global property marketplace API (every country; Zimbabwe and the United Kingdom first).
   description: |
     Versioned REST API for RightProperty365.
@@ -93,6 +93,23 @@ info:
         `error.fields.captcha`. A captcha can be presented once: after **any** refused
         registration, ask for a new question. See the two operations for the details. No
         third-party service is involved and there is nothing to configure.
+
+    Administrator sessions for the mobile app (new in 0.64.0)
+    - `POST /v1/admin/auth/login` accepts the optional `token_delivery`: `cookie` (the default, the website,
+      unchanged) or `bearer` (the mobile app). The steps are the same: the emailed code, then the authenticator
+      or a recovery code for an administrator who has one. For a `bearer` sign-in the step that starts the session
+      (`.../login/verify` or `.../login/mfa`) answers `access_token` in the body and sets no cookie.
+    - **Behaviour change.** `token_delivery` on the admin login used to be rejected (`400 INVALID_JSON`). An
+      unknown value is `400 VALIDATION_FAILED` with `error.fields.token_delivery`.
+    - An app session lasts **12 hours** from sign-in and has **no idle timeout**: `session.expires_at` is when it
+      ends. The website's sessions keep their 30-minute idle timeout.
+    - An administrator session is accepted only the way it was handed over: an app token as
+      `Authorization: Bearer`, a website token in the cookie. Either presented the other way is not a login.
+    - `ADMIN_APP_SESSIONS=false` switches it off: a `bearer` admin login answers
+      `403 ADMIN_APP_SESSIONS_DISABLED` (the same for every address), and app sessions already handed out stop
+      working. On by default.
+    - Unchanged for app sessions: the sign-in notice email, the audit lines (now with `delivery`), the per-IP
+      limits, `ADMIN_MFA_REQUIRED` and the enrolment-only session, and `POST /v1/auth/logout`.
 
     Pricing packages (new in 0.63.0)
     - The subscription plan is now the one thing administrators edit and professionals buy: the **pricing package**.
@@ -5307,9 +5324,12 @@ paths:
         verification always runs), so the endpoint does not reveal which accounts are
         administrators.
 
-        **Cookie only.** There is no `token_delivery` here: sending it is rejected with
-        `400 INVALID_JSON` (unknown field) and `access_token` is never returned. An admin session
-        token presented as `Authorization: Bearer` does not authenticate.
+        **Delivery (changed in 0.64.0).** `token_delivery` is `cookie` (the default: the website) or
+        `bearer` (the mobile app). For `bearer` the step that starts the session answers `access_token`
+        and sets no cookie; that session lasts 12 hours with no idle timeout. Where the server has
+        `ADMIN_APP_SESSIONS=false`, `bearer` is `403 ADMIN_APP_SESSIONS_DISABLED`. A website session's
+        token presented as `Authorization: Bearer` does not authenticate, and neither does an app
+        session's token in a cookie.
 
         **Rate limit.** Its own per-IP bucket: bursts of 5, refilled at 5 per minute.
 
@@ -5330,6 +5350,11 @@ paths:
                   format: email
                 password:
                   type: string
+                token_delivery:
+                  type: string
+                  enum: [cookie, bearer]
+                  default: cookie
+                  description: "New in 0.64.0. bearer is for the mobile app: the step that starts the session answers access_token and sets no cookie."
       responses:
         "200":
           $ref: "#/components/responses/CodeRequired"

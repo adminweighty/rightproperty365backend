@@ -153,6 +153,12 @@ type Service struct {
 	// Lifetimes of administrator sessions.
 	adminTTL     time.Duration
 	adminIdleTTL time.Duration
+	// adminAppSessions lets the administrator login hand its session to the
+	// mobile app as a bearer token (API 0.64.0); adminAppTTL is how long such
+	// a session lasts. It has no idle timeout: it ends at that time, whatever
+	// was done with it.
+	adminAppSessions bool
+	adminAppTTL      time.Duration
 	// demoCode is AUTH_DEMO_CODE: also accepted as the sign-in code of any
 	// live challenge. Empty (always in production) disables it.
 	demoCode string
@@ -170,6 +176,17 @@ func WithClock(now func() time.Time) Option { return func(s *Service) { s.now = 
 
 // WithHasher overrides the password hashing parameters.
 func WithHasher(h Hasher) Option { return func(s *Service) { s.hasher = h } }
+
+// WithAdminAppSessions turns administrator sessions for the mobile app on or
+// off, and sets how long one lasts (non-positive keeps the default).
+func WithAdminAppSessions(enabled bool, ttl time.Duration) Option {
+	return func(s *Service) {
+		s.adminAppSessions = enabled
+		if ttl > 0 {
+			s.adminAppTTL = ttl
+		}
+	}
+}
 
 // WithAdminSessionTTLs overrides the absolute and idle lifetime of
 // administrator sessions. Non-positive values keep the defaults.
@@ -200,6 +217,7 @@ func NewService(store Store, mailer Mailer, logger *slog.Logger, opts ...Option)
 	s := &Service{
 		store: store, mailer: mailer, hasher: DefaultHasher(), logger: logger, now: time.Now,
 		adminTTL: DefaultAdminSessionTTL, adminIdleTTL: DefaultAdminSessionIdleTTL,
+		adminAppSessions: true, adminAppTTL: DefaultAdminAppSessionTTL,
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -576,9 +594,13 @@ func emailFingerprint(email string) string {
 // same ErrInvalidCredentials, and exactly one Argon2 verification (real or
 // dummy) runs before the outcome is decided, so the endpoint does not reveal
 // which accounts are administrators. Every outcome is audited.
-func (s *Service) AdminLogin(ctx context.Context, email, password, clientIP string) (CodeChallenge, error) {
+func (s *Service) AdminLogin(ctx context.Context, email, password, delivery, clientIP string) (CodeChallenge, error) {
 	email = NormalizeEmail(email)
 	fields := map[string]string{}
+	delivery, err := normalizeDelivery(delivery)
+	if err != nil {
+		fields["token_delivery"] = "must be cookie or bearer"
+	}
 	if email == "" {
 		fields["email"] = "is required"
 	}
@@ -587,6 +609,11 @@ func (s *Service) AdminLogin(ctx context.Context, email, password, clientIP stri
 	}
 	if len(fields) > 0 {
 		return CodeChallenge{}, &ValidationError{Fields: fields}
+	}
+	// The same answer for everyone, before any account is looked at: it says
+	// nothing about who is an administrator.
+	if delivery == DeliveryBearer && !s.adminAppSessions {
+		return CodeChallenge{}, ErrAdminAppSessionsDisabled
 	}
 
 	user, err := s.store.UserByEmail(ctx, email)
@@ -618,7 +645,7 @@ func (s *Service) AdminLogin(ctx context.Context, email, password, clientIP stri
 	case !user.Verified():
 		reason = "email_not_verified"
 	}
-	attrs := []slog.Attr{slog.String("email_sha256", emailFingerprint(email)), slog.String("ip", clientIP)}
+	attrs := []slog.Attr{slog.String("email_sha256", emailFingerprint(email)), slog.String("ip", clientIP), slog.String("delivery", delivery)}
 	if found {
 		attrs = append(attrs, slog.String("user_id", user.ID.String()))
 	}
@@ -627,7 +654,7 @@ func (s *Service) AdminLogin(ctx context.Context, email, password, clientIP stri
 		return CodeChallenge{}, ErrInvalidCredentials
 	}
 
-	challenge, err := s.beginChallenge(ctx, user, auth.ScopeAdmin, DeliveryCookie)
+	challenge, err := s.beginChallenge(ctx, user, auth.ScopeAdmin, delivery)
 	if err != nil {
 		return CodeChallenge{}, err
 	}
@@ -646,8 +673,13 @@ func normalizeDelivery(delivery string) (string, error) {
 	return "", &ValidationError{Fields: map[string]string{"token_delivery": "must be cookie or bearer"}}
 }
 
-// sessionTTLs returns the absolute and idle lifetime for a session scope.
-func (s *Service) sessionTTLs(scope string) (absolute, idle time.Duration) {
+// sessionTTLs returns the absolute and idle lifetime of a session. An
+// administrator's session in the mobile app (bearer) has no idle timeout:
+// its idle window is its whole life, which is short.
+func (s *Service) sessionTTLs(scope, delivery string) (absolute, idle time.Duration) {
+	if scope == auth.ScopeAdmin && delivery == DeliveryBearer {
+		return s.adminAppTTL, s.adminAppTTL
+	}
 	if scope == auth.ScopeAdmin {
 		return s.adminTTL, s.adminIdleTTL
 	}
@@ -662,10 +694,10 @@ func touchInterval(idle time.Duration) time.Duration {
 }
 
 func (s *Service) startSession(ctx context.Context, user User, delivery, scope string, now time.Time) (AuthResult, error) {
-	if scope == auth.ScopeAdmin && delivery != DeliveryCookie {
-		return AuthResult{}, errors.New("admin sessions are cookie-only")
+	if scope == auth.ScopeAdmin && delivery != DeliveryCookie && !(delivery == DeliveryBearer && s.adminAppSessions) {
+		return AuthResult{}, ErrAdminAppSessionsDisabled
 	}
-	ttl, _ := s.sessionTTLs(scope)
+	ttl, _ := s.sessionTTLs(scope, delivery)
 	token, hash, err := newToken()
 	if err != nil {
 		return AuthResult{}, err
@@ -791,7 +823,11 @@ func (s *Service) ResolveSession(ctx context.Context, token string) (*auth.Princ
 	if sess.Scope != auth.ScopeCustomer && sess.Scope != auth.ScopeAdmin {
 		return nil, auth.ErrNoSession
 	}
-	_, idle := s.sessionTTLs(sess.Scope)
+	// Switched off: the app sessions already handed out stop working at once.
+	if sess.Scope == auth.ScopeAdmin && sess.Delivery == DeliveryBearer && !s.adminAppSessions {
+		return nil, auth.ErrNoSession
+	}
+	_, idle := s.sessionTTLs(sess.Scope, sess.Delivery)
 	now := s.clock()
 	if sess.RevokedAt != nil || !now.Before(sess.ExpiresAt) || !now.Before(sess.LastSeenAt.Add(idle)) {
 		return nil, auth.ErrNoSession
@@ -831,6 +867,7 @@ func (s *Service) ResolveSession(ctx context.Context, token string) (*auth.Princ
 		PlatformRoles: user.PlatformRoles, Memberships: user.Memberships,
 		AccountRoles: principalAccountRoles(user.AccountRoles),
 		SessionID:    sess.ID, SessionScope: sess.Scope, SessionExpiresAt: sess.ExpiresAt,
+		SessionDelivery:  sess.Delivery,
 		MFAEnrolmentOnly: enrolmentOnly,
 	}, nil
 }

@@ -35,6 +35,9 @@ const (
 	// with ADMIN_SESSION_TTL and ADMIN_SESSION_IDLE_TTL.
 	DefaultAdminSessionTTL     = 12 * time.Hour
 	DefaultAdminSessionIdleTTL = 30 * time.Minute
+	// DefaultAdminAppSessionTTL is how long an administrator's session in the
+	// mobile app lasts (API 0.64.0). It has no idle timeout, so it is short.
+	DefaultAdminAppSessionTTL = 12 * time.Hour
 
 	VerificationTokenTTL = 24 * time.Hour
 	ResetTokenTTL        = time.Hour
@@ -211,8 +214,11 @@ const ConsentContextRegistration = "REGISTRATION"
 // Domain errors mapped to HTTP statuses by the handler.
 var (
 	ErrInvalidCredentials = errors.New("invalid credentials")
-	ErrEmailNotVerified   = errors.New("email not verified")
-	ErrInvalidToken       = errors.New("token is unknown, expired or already used")
+	// ErrAdminAppSessionsDisabled: the server does not hand administrator
+	// sessions to the mobile app (ADMIN_APP_SESSIONS=false).
+	ErrAdminAppSessionsDisabled = errors.New("administrator sessions for the app are switched off")
+	ErrEmailNotVerified         = errors.New("email not verified")
+	ErrInvalidToken             = errors.New("token is unknown, expired or already used")
 
 	// ErrNotFound is returned by stores when a user or session does not exist.
 	ErrNotFound = errors.New("not found")

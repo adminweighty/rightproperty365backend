@@ -126,6 +126,11 @@ type Config struct {
 	// organisation with no pricing package in force cannot make a listing
 	// live. Off by default.
 	ListingPackageRequired bool
+	// AdminAppSessions is ADMIN_APP_SESSIONS (API 0.64.0): the administrator
+	// login may hand its session to the mobile app as a bearer token. On by
+	// default; false keeps administrator sessions in the website only and
+	// ends the app sessions already handed out.
+	AdminAppSessions bool
 	// AdminMFARequired is ADMIN_MFA_REQUIRED: administrators without an
 	// authenticator app get enrolment-only sessions. Default true in
 	// production, false in development and staging.
@@ -524,6 +529,15 @@ func FromLookup(get func(string) string) (Config, error) {
 			errs = append(errs, errors.New("LISTING_PACKAGE_REQUIRED must be true or false"))
 		} else {
 			cfg.ListingPackageRequired = v
+		}
+	}
+	cfg.AdminAppSessions = true
+	if raw := val("ADMIN_APP_SESSIONS", ""); raw != "" {
+		v, err := strconv.ParseBool(raw)
+		if err != nil {
+			errs = append(errs, errors.New("ADMIN_APP_SESSIONS must be true or false"))
+		} else {
+			cfg.AdminAppSessions = v
 		}
 	}
 	cfg.AdminMFARequired = cfg.Env == EnvProduction

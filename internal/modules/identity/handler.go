@@ -21,8 +21,11 @@ import (
 // Error codes specific to this module.
 const (
 	CodeInvalidCredentials = "INVALID_CREDENTIALS"
-	CodeEmailNotVerified   = "EMAIL_NOT_VERIFIED"
-	CodeInvalidToken       = "INVALID_TOKEN"
+	// CodeAdminAppSessionsDisabled: token_delivery "bearer" on the admin login
+	// of a server that has ADMIN_APP_SESSIONS=false (API 0.64.0).
+	CodeAdminAppSessionsDisabled = "ADMIN_APP_SESSIONS_DISABLED"
+	CodeEmailNotVerified         = "EMAIL_NOT_VERIFIED"
+	CodeInvalidToken             = "INVALID_TOKEN"
 )
 
 // Fixed response statuses for the enumeration-safe endpoints.
@@ -122,6 +125,8 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.As(err, &verr):
 		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeValidationFailed, "Some fields need your attention.", verr.Fields)
+	case errors.Is(err, ErrAdminAppSessionsDisabled):
+		httpx.WriteError(w, r, http.StatusForbidden, CodeAdminAppSessionsDisabled, "Administrators cannot sign in to the app on this server. Use the website.", nil)
 	case errors.Is(err, ErrInvalidCredentials):
 		httpx.WriteError(w, r, http.StatusUnauthorized, CodeInvalidCredentials, "The email or password is incorrect.", nil)
 	case errors.Is(err, ErrEmailNotVerified):
@@ -267,19 +272,21 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	h.writeChallenge(w, c)
 }
 
-// AdminLogin handles POST /v1/admin/auth/login. The body is {email, password}
-// only: strict JSON decoding rejects token_delivery (400 INVALID_JSON). When
+// AdminLogin handles POST /v1/admin/auth/login. token_delivery is "cookie"
+// (the default: the website) or "bearer" (the mobile app, API 0.64.0; 403
+// ADMIN_APP_SESSIONS_DISABLED where the server has it switched off). When
 // the password is right the answer is 200 CODE_REQUIRED; the session is
-// started by AdminLoginVerify and never carries access_token.
+// started by AdminLoginVerify, or by the authenticator step after it.
 func (h *Handler) AdminLogin(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Email    string `json:"email"`
-		Password string `json:"password"`
+		Email         string `json:"email"`
+		Password      string `json:"password"`
+		TokenDelivery string `json:"token_delivery"`
 	}
 	if !httpx.DecodeJSON(w, r, &in) {
 		return
 	}
-	c, err := h.svc.AdminLogin(r.Context(), in.Email, in.Password, httpx.ClientIP(r))
+	c, err := h.svc.AdminLogin(r.Context(), in.Email, in.Password, in.TokenDelivery, httpx.ClientIP(r))
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -332,13 +339,21 @@ func (h *Handler) AdminLoginVerify(w http.ResponseWriter, r *http.Request) {
 	h.writeAdminSession(w, r, res)
 }
 
-// writeAdminSession answers a started administrator session (cookie only).
+// writeAdminSession answers a started administrator session: the token in
+// the HttpOnly cookie (the website) or in the body (the mobile app), never
+// both.
 func (h *Handler) writeAdminSession(w http.ResponseWriter, r *http.Request, res AuthResult) {
-	h.setSessionCookie(w, res.Token, res.ExpiresAt, res.TTL)
-	httpx.WriteJSON(w, http.StatusOK, authResponse{
+	body := authResponse{
 		User:    h.view(r.Context(), res.User),
 		Session: &sessionView{Scope: res.Scope, ExpiresAt: res.ExpiresAt.UTC(), MFAEnrolmentRequired: res.MFAEnrolmentRequired},
-	})
+	}
+	if res.Delivery == DeliveryBearer {
+		body.AccessToken = res.Token
+		w.Header().Set("Cache-Control", "no-store")
+	} else {
+		h.setSessionCookie(w, res.Token, res.ExpiresAt, res.TTL)
+	}
+	httpx.WriteJSON(w, http.StatusOK, body)
 }
 
 func (h *Handler) resend(scope string) http.HandlerFunc {

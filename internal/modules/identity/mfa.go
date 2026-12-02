@@ -691,12 +691,12 @@ func (s *Service) VerifyAdminMFA(ctx context.Context, challengeID, code, recover
 		}
 		return AuthResult{}, fmt.Errorf("consume sign-in challenge: %w", err)
 	}
-	res, err := s.startSession(ctx, user, DeliveryCookie, auth.ScopeAdmin, now)
+	res, err := s.startSession(ctx, user, c.Delivery, auth.ScopeAdmin, now)
 	if err != nil {
 		return AuthResult{}, err
 	}
 	s.audit(ctx, slog.LevelInfo, "admin_sign_in", "success", slog.String("user_id", user.ID.String()), slog.String("ip", clientIP),
-		slog.String("mfa_method", method), slog.String("email_sha256", emailFingerprint(user.Email)))
+		slog.String("mfa_method", method), slog.String("email_sha256", emailFingerprint(user.Email)), slog.String("delivery", c.Delivery))
 	return res, nil
 }
 

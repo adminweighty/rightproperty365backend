@@ -587,6 +587,8 @@ func NewRouter(d Deps) (http.Handler, error) {
 
 	identityOpts := []identity.Option{
 		identity.WithAdminSessionTTLs(cfg.AdminSessionTTL, cfg.AdminSessionIdleTTL),
+		// Administrators in the mobile app (API 0.64.0): 12 hours, no idle timeout.
+		identity.WithAdminAppSessions(cfg.AdminAppSessions, 0),
 		identity.WithRoleCatalogue(vocab),
 	}
 	// The demo sign-in code: config.Load already refuses it outside
