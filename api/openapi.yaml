@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: RightProperty365 API
-  version: 0.64.0
+  version: 0.65.0
   summary: Global property marketplace API (every country; Zimbabwe and the United Kingdom first).
   description: |
     Versioned REST API for RightProperty365.
@@ -16545,6 +16545,74 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /v1/admin/notifications/broadcasts:
+    get:
+      tags: [admin, notifications]
+      operationId: listBroadcasts
+      summary: Announcements sent to the app (new in 0.65.0)
+      description: |
+        SUPER_ADMIN and PLATFORM_ADMIN. The announcements administrators sent, newest first.
+        `recipients` is how many people got the inbox item, never how many devices were reached
+        or how many people saw it. `push_enabled` is false when this server has no push provider:
+        an announcement then fills inboxes and is not pushed.
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+      responses:
+        "200":
+          description: A page of announcements.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, page_size, total, push_enabled, limits]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Broadcast" } }
+                  page: { type: integer }
+                  page_size: { type: integer }
+                  total: { type: integer }
+                  push_enabled: { type: boolean }
+                  limits:
+                    type: object
+                    description: The longest title, body and link, in characters.
+                    properties: { title: { type: integer }, body: { type: integer }, link: { type: integer } }
+        "400": { $ref: "#/components/responses/ValidationFailed" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [admin, notifications]
+      operationId: createBroadcast
+      summary: Send an announcement to the app (new in 0.65.0)
+      description: |
+        SUPER_ADMIN and PLATFORM_ADMIN. Stores the announcement `QUEUED`; within a few seconds the
+        worker gives it to every active user who is signed in on the app (a user with a registered
+        device): one in-app notification of type `ANNOUNCEMENT` each, pushed through FCM to their
+        devices with push consent unless they switched the type's push off. People who are not
+        signed in on the app get nothing. An announcement cannot be edited or recalled.
+
+        The push carries `data.type = ANNOUNCEMENT`, `data.link` and `data.notification_id`, as
+        every push does. `title` and `body` are one line of plain text each; `link` is a path in
+        the app (default `/account/notifications`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, body]
+              properties:
+                title: { type: string, minLength: 1, maxLength: 120 }
+                body: { type: string, minLength: 1, maxLength: 200 }
+                link: { type: string, maxLength: 300, description: "A path that starts with `/`." }
+      responses:
+        "201":
+          description: The announcement, queued.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Broadcast" }
+        "400": { $ref: "#/components/responses/ValidationFailed" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /v1/admin/file-scans:
     get:
       tags: [admin]
@@ -19467,6 +19535,20 @@ components:
             $ref: "#/components/schemas/ErrorEnvelope"
 
   schemas:
+    Broadcast:
+      type: object
+      description: An announcement an administrator sent to the app (0.65.0).
+      required: [id, title, body, link, status, created_by_name, created_at, recipients, sent_at]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        body: { type: string }
+        link: { type: string }
+        status: { type: string, enum: [QUEUED, SENT] }
+        created_by_name: { type: string }
+        created_at: { type: string, format: date-time }
+        recipients: { type: integer, description: "People who got the inbox item (0 until SENT)." }
+        sent_at: { type: [string, "null"], format: date-time }
     DeviceID:
       type: object
       required: [device_id]

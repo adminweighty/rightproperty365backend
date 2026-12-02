@@ -232,7 +232,9 @@ func TestInAppTextHasNoPersonalData(t *testing.T) {
 
 // Every type of the preference catalogue (but the summary) has a source.
 func TestEveryTypeHasASource(t *testing.T) {
-	sources := map[string]bool{inapp.TypeTeamInvitation: true}
+	// A new listing and an announcement are sent to everybody on the app by
+	// the inapp module itself (broadcast.go), not from an email template.
+	sources := map[string]bool{inapp.TypeTeamInvitation: true, inapp.TypeNewListing: true, inapp.TypeAnnouncement: true}
 	for _, tpl := range inAppTemplates {
 		sources[tpl.typ] = true
 	}

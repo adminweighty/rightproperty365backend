@@ -469,6 +469,7 @@ func NewRouter(d Deps) (http.Handler, error) {
 	packagesH := packages.NewHandler(packagesSvc, logger)
 	manager := listings.NewManager(listingsSvc, manageStore, d.Files, logger)
 	manager.SetQuota(packagesSvc)
+	manager.SetAutoApprove(cfg.ListingAutoApprove)
 	manageH := listings.NewManageHandler(manager, logger)
 	var uploadsSvc *uploads.Service
 	if d.Uploads != nil {
@@ -1583,6 +1584,10 @@ func NewRouter(d Deps) (http.Handler, error) {
 			// Notification delivery health (FR-065): counts by status, the
 			// dead-letter backlog and the oldest unattempted push.
 			r.With(auth.RequirePlatformRole(inapp.AdminRoles()...)).Get("/notifications/health", inboxH.Health)
+			// Announcements (API 0.65.0): a notification an administrator writes
+			// for everybody signed in on the app. SUPER_ADMIN and PLATFORM_ADMIN.
+			r.With(auth.RequirePlatformRole(inapp.BroadcastRoles()...)).Get("/notifications/broadcasts", inboxH.ListBroadcasts)
+			r.With(auth.RequirePlatformRole(inapp.BroadcastRoles()...), adminLimiter.Middleware).Post("/notifications/broadcasts", inboxH.CreateBroadcast)
 			// Malware scanning (API 0.41.0, BR-014): counts by status and the
 			// latest PENDING and INFECTED files. SUPER_ADMIN and PLATFORM_ADMIN.
 			r.With(httpx.PrivateNoStore, auth.RequirePlatformRole(FileScanAdminRoles()...)).Get("/file-scans", fileScansH.Summary)

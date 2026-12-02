@@ -56,6 +56,9 @@ const (
 	TypeReview                  = "REVIEW"
 	TypeAccount                 = "ACCOUNT"
 	TypeSecurity                = "SECURITY"
+	// API 0.65.0: a newly approved listing, and an administrator's announcement.
+	TypeNewListing   = "NEW_LISTING"
+	TypeAnnouncement = "ANNOUNCEMENT"
 
 	// TypeSummary is the data type of a summary push (never a notification).
 	TypeSummary = "SUMMARY"
@@ -102,6 +105,8 @@ var catalogue = []TypeInfo{
 	{TypeReview, "Reviews (your reviews moderated, new reviews of your business)", false, ""},
 	{TypeAccount, "Account suspension and reactivation", true, "We must tell you when access to your account changes."},
 	{TypeSecurity, "Security (password changes, administrator sign-ins)", true, "Security notices protect your account and cannot be turned off."},
+	{TypeNewListing, "New properties listed", false, ""},
+	{TypeAnnouncement, "News and announcements from RightProperty365", false, ""},
 }
 
 // Catalogue returns every type, in display order.
@@ -315,4 +320,15 @@ type Store interface {
 	SetPreferences(ctx context.Context, userID uuid.UUID, changes []PreferenceChange, source string, now time.Time) error
 
 	Health(ctx context.Context, now time.Time) (Health, error)
+
+	// DeviceUserIDs lists the active users with at least one registered
+	// device: the people signed in on the app (broadcast.go).
+	DeviceUserIDs(ctx context.Context) ([]uuid.UUID, error)
+	CreateBroadcast(ctx context.Context, b Broadcast) error
+	// Broadcasts returns a page of the announcements, newest first, and the total.
+	Broadcasts(ctx context.Context, offset, limit int) ([]Broadcast, int, error)
+	// QueuedBroadcasts returns the announcements not sent yet, oldest first.
+	QueuedBroadcasts(ctx context.Context, limit int) ([]Broadcast, error)
+	// FinishBroadcast marks an announcement SENT to recipients people.
+	FinishBroadcast(ctx context.Context, id uuid.UUID, recipients int, at time.Time) error
 }

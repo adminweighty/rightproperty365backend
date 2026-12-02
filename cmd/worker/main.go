@@ -236,6 +236,16 @@ func run() error {
 	dispatcher := outbox.NewDispatcher(outbox.NewPostgresQueue(pool), logger, outbox.Config{})
 	handlers.Register(dispatcher)
 
+	// API 0.65.0: the administrators' announcements are sent here, and the
+	// approval of a new listing tells everybody signed in on the app (after
+	// the advertiser's own notice; NEW_LISTING_NOTIFICATIONS=false sends none).
+	go app.RunBroadcasts(ctx, inboxSvc)
+	if cfg.NewListingNotifications {
+		dispatcher.Also(listings.EventListingApproved, app.NewListingNotices(inboxSvc, listingStore,
+			app.ListingPlace(listingStore, reference.NewPostgresStore(pool), logger), logger))
+	}
+	logger.Info("announcements scheduled", slog.Duration("interval", app.BroadcastInterval), slog.Bool("new_listing_notifications", cfg.NewListingNotifications))
+
 	// Resolved routing exceptions are recorded in the outbox for later
 	// consumers. Nothing sends an email for them, so they are acknowledged:
 	// without a handler the dispatcher would retry and then dead-letter them.

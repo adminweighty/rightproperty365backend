@@ -88,6 +88,8 @@ type Manager struct {
 	logger *slog.Logger
 	// quota is the listing package usage of the views (nil: none; see quota.go).
 	quota Quota
+	// autoApprove publishes what is sent for review at once (auto_approve.go).
+	autoApprove bool
 }
 
 // NewManager builds the Manager. files is the private object storage the
@@ -583,6 +585,7 @@ func (mg *Manager) Submit(ctx context.Context, p *auth.Principal, id uuid.UUID) 
 		return ManagedView{}, err
 	}
 	mg.audit(ctx, "listing.submitted", p, m.ID, slog.String("review_kind", entry.ReviewKind))
+	mg.approveAutomatically(ctx, p, m.ID)
 	return mg.ownerView(ctx, p, m.ID)
 }
 
@@ -650,6 +653,9 @@ func (mg *Manager) Relist(ctx context.Context, p *auth.Principal, id uuid.UUID) 
 		return ManagedView{}, err
 	}
 	mg.audit(ctx, "listing.relisted", p, m.ID, slog.String("to", to))
+	if to == StatusPendingReview {
+		mg.approveAutomatically(ctx, p, m.ID)
+	}
 	return mg.ownerView(ctx, p, m.ID)
 }
 

@@ -43,6 +43,8 @@ type MemoryStore struct {
 	prefs         map[memPrefKey]Preference
 	// History is every preference change, oldest first (tests read it).
 	history []PreferenceHistory
+	// The announcements, oldest first (broadcast_store.go).
+	broadcasts []*Broadcast
 }
 
 // PreferenceHistory is one recorded preference change.

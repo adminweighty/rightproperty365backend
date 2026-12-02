@@ -382,6 +382,8 @@ func run() error {
 		// The notification centre, and its push sender in this process.
 		memInbox := inapp.NewMemoryStore()
 		inboxSvc = inapp.NewService(memInbox, pushProvider, logger, nil)
+		// Without a database there is no worker: the announcements are sent here.
+		go app.RunBroadcasts(ctx, inboxSvc)
 		// Scan records in memory; the scans run in this process (below).
 		fileGuard.SetStore(malware.NewMemoryStore())
 		if pusher != nil {

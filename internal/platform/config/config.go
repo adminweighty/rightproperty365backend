@@ -131,6 +131,14 @@ type Config struct {
 	// default; false keeps administrator sessions in the website only and
 	// ends the app sessions already handed out.
 	AdminAppSessions bool
+	// NewListingNotifications is NEW_LISTING_NOTIFICATIONS (API 0.65.0): the
+	// approval of a new listing tells everybody signed in on the app. On by
+	// default; false sends nothing for new listings.
+	NewListingNotifications bool
+	// ListingAutoApprove is LISTING_AUTO_APPROVE (API 0.65.0): a listing (or
+	// the changes to one) sent for review is published at once, with no
+	// reviewer. Off by default: listings wait for a reviewer.
+	ListingAutoApprove bool
 	// AdminMFARequired is ADMIN_MFA_REQUIRED: administrators without an
 	// authenticator app get enrolment-only sessions. Default true in
 	// production, false in development and staging.
@@ -529,6 +537,23 @@ func FromLookup(get func(string) string) (Config, error) {
 			errs = append(errs, errors.New("LISTING_PACKAGE_REQUIRED must be true or false"))
 		} else {
 			cfg.ListingPackageRequired = v
+		}
+	}
+	if raw := val("LISTING_AUTO_APPROVE", ""); raw != "" {
+		v, err := strconv.ParseBool(raw)
+		if err != nil {
+			errs = append(errs, errors.New("LISTING_AUTO_APPROVE must be true or false"))
+		} else {
+			cfg.ListingAutoApprove = v
+		}
+	}
+	cfg.NewListingNotifications = true
+	if raw := val("NEW_LISTING_NOTIFICATIONS", ""); raw != "" {
+		v, err := strconv.ParseBool(raw)
+		if err != nil {
+			errs = append(errs, errors.New("NEW_LISTING_NOTIFICATIONS must be true or false"))
+		} else {
+			cfg.NewListingNotifications = v
 		}
 	}
 	cfg.AdminAppSessions = true
