@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: RightProperty365 API
-  version: 0.66.0
+  version: 0.66.1
   summary: Global property marketplace API (every country; Zimbabwe and the United Kingdom first).
   description: |
     Versioned REST API for RightProperty365.
@@ -22514,10 +22514,12 @@ components:
       type: string
       description: |
         The directory a profile is listed in; the first segment of its public address. A code
-        from the `directory_kinds` reference set (active rows only). Baseline values: agencies,
-        agents, developers, property-managers, solicitors, hosts, service-providers (labels: Real
-        Estate Agencies, Estate Agents, Property Developers, Property Managers, Solicitors, Hosts
-        and Venues, Property Services).
+        from the `directory_kinds` reference set (active rows only). Baseline values, in the
+        order they are listed: agencies, agents, property-managers, developers, solicitors, hosts,
+        service-providers (labels: Real Estate Agencies, Independent Agents, Property Managers,
+        Property Developers, Solicitors, Hosts and Venues, Property Services). Since 0.66.1 the
+        agents directory is headed "Independent Agents" and property managers come before
+        developers; read the label and the order from the API.
       examples: [service-providers]
 
     DevelopmentStatus:

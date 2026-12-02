@@ -174,12 +174,20 @@ var solicitorProfiles = []SampleProfile{
 	},
 }
 
-// withSolicitors adds the solicitors directory after the property managers.
+// withSolicitors puts the property managers before the developers (the
+// sample file has them the other way round) and adds the solicitors
+// directory after the two.
 func withSolicitors(d SampleData) SampleData {
 	var kinds []SampleKind
+	var developers []SampleKind
 	for _, k := range d.Kinds {
+		if k.Code == "developers" {
+			developers = append(developers, k)
+			continue
+		}
 		kinds = append(kinds, k)
 		if k.Code == "property-managers" {
+			kinds = append(kinds, developers...)
 			kinds = append(kinds, solicitorKind)
 		}
 	}

@@ -103,7 +103,7 @@ func TestReferenceAllSets(t *testing.T) {
 		"request_types":       "ENQUIRY,PROPERTY_INFORMATION,VIEWING_REQUEST,CONSULTATION_REQUEST,STAY_REQUEST",
 		"contact_methods":     "EMAIL,PHONE,WHATSAPP",
 		"account_roles":       strings.Join(identity.SelectableAccountRoles(), ","),
-		"directory_kinds":     "agencies,agents,developers,property-managers,solicitors,hosts,service-providers",
+		"directory_kinds":     "agencies,agents,property-managers,developers,solicitors,hosts,service-providers",
 		"cities":              "harare,bulawayo,victoria-falls,mutare,london,manchester,birmingham,leeds,liverpool,bristol,edinburgh,glasgow,cardiff,belfast",
 	} {
 		if got := codes(all.Sets[set]); got != want {
@@ -411,13 +411,14 @@ func TestPlatformRolesAreDeniedEvenIfInTheReferenceTable(t *testing.T) {
 
 // The reference rows the migrations leave behind (0007, 0009 for the
 // onboarding documents, 0010 for the real estate role names and the
-// solicitors directory, 0046 for the development amenities) are the same
+// solicitors directory, 0046 for the development amenities, 0067 for the
+// "Independent Agents" heading) are the same
 // rows the memory store and cmd/seed use.
 func TestMigrationSeedsTheSameReferenceRows(t *testing.T) {
 	sql := ""
 	for _, name := range []string{"0007_reference_data.up.sql", "0009_onboarding.up.sql", "0010_real_estate_roles.up.sql", "0012_locations.up.sql", "0013_uk_short_stays.up.sql", "0015_availability.up.sql",
 		"0016_logos_and_trust.up.sql", "0030_agent_crm.up.sql", "0032_venue_hourly.up.sql", "0037_maintenance.up.sql",
-		"0038_inspections.up.sql", "0046_developments.up.sql"} {
+		"0038_inspections.up.sql", "0046_developments.up.sql", "0067_directory_headings.up.sql"} {
 		raw, err := os.ReadFile(filepath.Join("..", "..", "migrations", name))
 		if err != nil {
 			t.Fatal(err)

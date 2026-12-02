@@ -38,7 +38,7 @@ var (
 // kind codes (URL slugs) are unchanged.
 var directoryKindLabels = map[string][2]string{
 	"agencies":          {"Real Estate Agencies", "Real Estate Agency"},
-	"agents":            {"Estate Agents", "Estate Agent"},
+	"agents":            {"Independent Agents", "Estate Agent"},
 	"developers":        {"Property Developers", "Property Developer"},
 	"property-managers": {"Property Managers", "Property Manager"},
 	"solicitors":        {"Solicitors", "Solicitor"},

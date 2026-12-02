@@ -3469,9 +3469,9 @@ sessions").
 | Directory (`GET /v1/reference/directory_kinds`) | Label | Singular |
 | --- | --- | --- |
 | `agencies` | Real Estate Agencies | Real Estate Agency |
-| `agents` | Estate Agents | Estate Agent |
-| `developers` | Property Developers | Property Developer |
+| `agents` | Independent Agents (since 0.66.1) | Estate Agent |
 | `property-managers` | Property Managers | Property Manager |
+| `developers` | Property Developers | Property Developer |
 | `solicitors` (new) | Solicitors | Solicitor |
 | `hosts` | Hosts and Venues | Host |
 | `service-providers` | Property Services | Property Service Provider |

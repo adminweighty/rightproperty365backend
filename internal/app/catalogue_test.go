@@ -502,10 +502,10 @@ func TestDirectory(t *testing.T) {
 		for _, k := range kinds {
 			got = append(got, fmt.Sprintf("%s=%d", k.Code, k.Count))
 		}
-		if strings.Join(got, ",") != "agencies=6,agents=7,developers=3,property-managers=2,solicitors=3,hosts=3,service-providers=10" {
+		if strings.Join(got, ",") != "agencies=6,agents=7,property-managers=2,developers=3,solicitors=3,hosts=3,service-providers=10" {
 			t.Fatalf("kinds = %v", got)
 		}
-		if kinds[0].Label != "Real Estate Agencies" || kinds[4].Label != "Solicitors" || kinds[4].SingularLabel != "Solicitor" || kinds[0].SingularLabel != "Real Estate Agency" ||
+		if kinds[0].Label != "Real Estate Agencies" || kinds[1].Label != "Independent Agents" || kinds[1].SingularLabel != "Estate Agent" || kinds[4].Label != "Solicitors" || kinds[4].SingularLabel != "Solicitor" || kinds[0].SingularLabel != "Real Estate Agency" ||
 			kinds[5].Label != "Hosts and Venues" || kinds[6].Label != "Property Services" || kinds[6].SingularLabel != "Property Service Provider" || kinds[0].Description == "" {
 			t.Fatalf("kind = %+v", kinds[0])
 		}
