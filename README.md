@@ -41,7 +41,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8080/v1/property-requests -
 ### Development sample data
 
 In development without a database the API seeds its in-memory stores with the data below (defined
-once in `internal/devseed`; the web app's sample data uses the same names): 33 organisations, 53
+once in `internal/devseed`; the web app's sample data uses the same names): 33 organisations, 52
 accounts, 24 listings and 39 directory profiles (the web's 29, three solicitors, the United
 Kingdom's agency and host, and the five sample service businesses of the Tradesmen directory,
 `internal/devseed/tradesmen.go`; see "Tradesmen directory" in `docs/sample-accounts.md`). Listing IDs are
