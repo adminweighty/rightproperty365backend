@@ -175,6 +175,7 @@ func parseQuery(v url.Values) (Query, map[string]string) {
 		}
 		q.Reference = raw
 	}
+	q.Rental = strings.TrimSpace(v.Get("rental"))
 	switch raw := v.Get("has_photos"); raw {
 	case "", "false":
 	case "true":

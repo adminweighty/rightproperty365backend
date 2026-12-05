@@ -162,6 +162,8 @@ func run() error {
 		availabilityStore availability.Store
 		listingSearch     listings.Search
 		directoryStore    directory.Store
+		// tradesmanBusiness: the in-memory process only (app.Deps).
+		tradesmanBusiness directory.BusinessCreator
 		healthH           *health.Handler
 		// teamStore holds invitations and the team audit trail.
 		teamStore teams.Store
@@ -261,6 +263,18 @@ func run() error {
 		// Who advertises a listing — and whether they are verified — is read
 		// from the profiles and accounts every time, never from a copy.
 		memListings.SetAdvertisers(app.MemoryAdvertisers(memDirectory, memIdentity))
+		tradesmanBusiness = app.MemoryTradesmanBusiness(memIdentity, memDirectory, memEnquiries, func(code string) (uuid.UUID, bool) {
+			all, err := marketStore.List(ctx)
+			if err != nil {
+				return uuid.Nil, false
+			}
+			for _, m := range all {
+				if m.Code == code {
+					return m.ID, true
+				}
+			}
+			return uuid.Nil, false
+		})
 		memOnboarding := onboarding.NewMemoryStore(onboarding.MemoryDeps{
 			Identity: memIdentity, Directory: memDirectory, Enquiries: memEnquiries,
 			MarketID: func(code string) (uuid.UUID, bool) {
@@ -693,34 +707,35 @@ func run() error {
 	}
 
 	handler, err := app.NewRouter(app.Deps{
-		Config:        cfg,
-		Logger:        logger,
-		Health:        healthH,
-		Markets:       marketStore,
-		Requests:      requestStore,
-		Enquiries:     enquiryStore,
-		Reference:     referenceStore,
-		Listings:      listingStore,
-		ListingSearch: listingSearch,
-		Directory:     directoryStore,
-		Identity:      identityStore,
-		Mailer:        mailer,
-		Onboarding:    onboardingStore,
-		Appointments:  appointmentStore,
-		Availability:  availabilityStore,
-		Teams:         teamStore,
-		Leases:        leaseStore,
-		Agreements:    agreementStore,
-		Files:         files,
-		Accounts:      accountStore,
-		Subscriptions: subscriptionStore,
-		Reports:       reportStore,
-		AdminAudit:    adminAuditLog,
-		Saved:         savedStore,
-		SavedSearches: savedSearchStore,
-		DataExports:   dataExportStore,
-		Uploads:       uploadStore,
-		Metrics:       metricsProc,
+		Config:            cfg,
+		Logger:            logger,
+		Health:            healthH,
+		Markets:           marketStore,
+		Requests:          requestStore,
+		Enquiries:         enquiryStore,
+		Reference:         referenceStore,
+		Listings:          listingStore,
+		ListingSearch:     listingSearch,
+		Directory:         directoryStore,
+		TradesmanBusiness: tradesmanBusiness,
+		Identity:          identityStore,
+		Mailer:            mailer,
+		Onboarding:        onboardingStore,
+		Appointments:      appointmentStore,
+		Availability:      availabilityStore,
+		Teams:             teamStore,
+		Leases:            leaseStore,
+		Agreements:        agreementStore,
+		Files:             files,
+		Accounts:          accountStore,
+		Subscriptions:     subscriptionStore,
+		Reports:           reportStore,
+		AdminAudit:        adminAuditLog,
+		Saved:             savedStore,
+		SavedSearches:     savedSearchStore,
+		DataExports:       dataExportStore,
+		Uploads:           uploadStore,
+		Metrics:           metricsProc,
 		EmailDelivery: emaildelivery.NewService(emaildelivery.Deps{Store: emailDeliveryStore,
 			Secret: cfg.ResendWebhookSecret.Reveal(), Logger: logger}),
 		Branches:         branchStore,

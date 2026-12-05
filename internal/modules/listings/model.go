@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"math/big"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -454,6 +455,40 @@ type Listing struct {
 	// lister configured hourly settings. The availability is GET
 	// /v1/venues/{id}/availability.
 	HourlyBooking *HourlyBookingSummary `json:"hourly_booking"`
+	// RentalKind tells the three kinds of rental apart (API 0.68.0): "long"
+	// (let by the month or longer), "short" (a short stay, per night) or
+	// "venue" (hired by the hour). Null for a listing that is for sale.
+	RentalKind *string `json:"rental_kind"`
+}
+
+// The kinds of rental: the values of the `rental` search filter and of a
+// listing's `rental_kind`.
+const (
+	RentalLong  = "long"
+	RentalShort = "short"
+	RentalVenue = "venue"
+)
+
+// RentalKindOf says which kind of rental a listing is ("" for a sale).
+// hourly reports whether a property type is hired by the hour.
+func RentalKindOf(deal, category, propertyType string, hourly func(string) bool) string {
+	switch {
+	case deal != DealRent:
+		return ""
+	case hourly(propertyType):
+		return RentalVenue
+	case category == CategoryShortStay:
+		return RentalShort
+	}
+	return RentalLong
+}
+
+// rentalMatches applies the `rental` filter to one listing.
+func (q Query) rentalMatches(category, propertyType string) bool {
+	if q.Rental == "" {
+		return true
+	}
+	return RentalKindOf(DealRent, category, propertyType, func(t string) bool { return slices.Contains(q.HourlyTypes, t) }) == q.Rental
 }
 
 // HourlyBookingSummary is what a listing says about hourly booking.
@@ -690,6 +725,11 @@ type Query struct {
 	// reference data; the memory adapter evaluates regions with it. Clients
 	// cannot set it.
 	CityRegion map[string]string
+	// Rental is "long", "short" or "venue" ("" for any): which kind of
+	// rental to keep. It is not a facet. HourlyTypes are the property types
+	// hired by the hour, filled by the Service; clients cannot set them.
+	Rental      string
+	HourlyTypes []string
 	// Features must ALL be present.
 	Features []string
 	Featured *bool

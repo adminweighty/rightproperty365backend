@@ -422,6 +422,19 @@ func where(q Query, now time.Time, skip string) *builder {
 	if q.GuestsMin != nil {
 		b.add(`l.max_guests >= %s`, *q.GuestsMin)
 	}
+	// The kind of rental (API 0.68.0): not a facet, so never skipped.
+	hourlyTypes := q.HourlyTypes
+	if hourlyTypes == nil {
+		hourlyTypes = []string{}
+	}
+	switch q.Rental {
+	case RentalLong:
+		b.add(`(l.category <> '`+CategoryShortStay+`' AND NOT (l.property_type = ANY(%s::text[])))`, hourlyTypes)
+	case RentalShort:
+		b.add(`(l.category = '`+CategoryShortStay+`' AND NOT (l.property_type = ANY(%s::text[])))`, hourlyTypes)
+	case RentalVenue:
+		b.add(`l.property_type = ANY(%s::text[])`, hourlyTypes)
+	}
 	if q.HasPhotos {
 		b.conds = append(b.conds, `EXISTS (SELECT 1 FROM listing_photos lp WHERE lp.listing_id = l.id AND lp.approved_at IS NOT NULL)`)
 	}

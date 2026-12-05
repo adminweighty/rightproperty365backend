@@ -144,6 +144,19 @@ func BuildSearchBody(q Query, now time.Time) J {
 	if q.Reference != "" { // exact, whatever the case
 		filter = append(filter, J{"term": J{"reference.keyword": J{"value": q.Reference, "case_insensitive": true}}})
 	}
+	// The kind of rental (API 0.68.0).
+	hourlyTypes := q.HourlyTypes
+	if hourlyTypes == nil {
+		hourlyTypes = []string{}
+	}
+	switch q.Rental {
+	case RentalLong:
+		filter = append(filter, J{"bool": J{"must_not": []any{J{"term": J{"category": CategoryShortStay}}, J{"terms": J{"property_type": hourlyTypes}}}}})
+	case RentalShort:
+		filter = append(filter, J{"term": J{"category": CategoryShortStay}}, J{"bool": J{"must_not": []any{J{"terms": J{"property_type": hourlyTypes}}}}})
+	case RentalVenue:
+		filter = append(filter, J{"terms": J{"property_type": hourlyTypes}})
+	}
 	if q.HasPhotos {
 		filter = append(filter, J{"term": J{"has_photos": true}})
 	}

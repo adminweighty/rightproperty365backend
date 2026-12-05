@@ -506,7 +506,7 @@ func TestDirectory(t *testing.T) {
 			t.Fatalf("kinds = %v", got)
 		}
 		if kinds[0].Label != "Real Estate Agencies" || kinds[1].Label != "Independent Agents" || kinds[1].SingularLabel != "Independent Agent" || kinds[4].Label != "Solicitors" || kinds[4].SingularLabel != "Solicitor" || kinds[0].SingularLabel != "Real Estate Agency" ||
-			kinds[5].Label != "Hosts and Venues" || kinds[6].Label != "Property Services" || kinds[6].SingularLabel != "Property Service Provider" || kinds[0].Description == "" {
+			kinds[5].Label != "Hosts" || kinds[6].Label != "Tradesmen" || kinds[6].SingularLabel != "Tradesman" || kinds[0].Description == "" {
 			t.Fatalf("kind = %+v", kinds[0])
 		}
 	})

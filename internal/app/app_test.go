@@ -528,6 +528,10 @@ func newEnvWith(t *testing.T, mutate func(*config.Config), scanner malware.Scann
 		Enquiries: e.enquiries,
 		Reference: e.reference,
 		Listings:  e.listings, ListingSearch: e.listings, Directory: e.directory,
+		TradesmanBusiness: MemoryTradesmanBusiness(e.identity, e.directory, e.enquiries, func(code string) (uuid.UUID, bool) {
+			id := markets.IDFor(code)
+			return id, id != uuid.Nil
+		}),
 		Identity:   e.identity,
 		Mailer:     e.mail,
 		Onboarding: e.onboard, Files: files,

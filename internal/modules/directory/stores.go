@@ -20,6 +20,8 @@ import (
 type MemoryStore struct {
 	mu      sync.RWMutex
 	records []Record
+	// tradesmen are the listings of the Tradesmen directory, by profile ID.
+	tradesmen map[uuid.UUID]memoryListing
 }
 
 // NewMemoryStore returns an empty store.
@@ -184,13 +186,17 @@ func matchesText(r Record, q string) bool {
 	return true
 }
 
+// matchesPlace applies the city, cities and country of a filter.
+func matchesPlace(r Record, f Filter) bool {
+	return (f.City == "" || r.CityCode == f.City) && (f.Cities == nil || slices.Contains(f.Cities, r.CityCode)) &&
+		(f.Country == "" || r.MarketCode == f.Country)
+}
+
 // List implements Store.
 func (s *MemoryStore) List(_ context.Context, kind string, f Filter, limit, offset int) ([]Record, int, error) {
 	var found []Record
 	for _, r := range s.active() {
-		if r.Kind == kind && (f.City == "" || r.CityCode == f.City) && (f.Cities == nil || slices.Contains(f.Cities, r.CityCode)) &&
-			(f.Country == "" || r.MarketCode == f.Country) &&
-			(f.Trade == "" || r.TradeCode == f.Trade) && matchesText(r, f.Q) {
+		if r.Kind == kind && matchesPlace(r, f) && (f.Trade == "" || r.TradeCode == f.Trade) && matchesText(r, f.Q) {
 			found = append(found, r)
 		}
 	}
@@ -419,6 +425,22 @@ func (s *PostgresStore) List(ctx context.Context, kind string, f Filter, limit, 
 		args = append(args, v)
 		conds = append(conds, fmt.Sprintf(format, len(args)))
 	}
+	placeConds(f, add)
+	if f.Trade != "" {
+		add(`p.trade_code = $%d`, f.Trade)
+	}
+	for _, w := range strings.Fields(f.Q) {
+		add(profileText+` ILIKE $%d`, "%"+likeEscaper.Replace(w)+"%")
+	}
+	return s.page(ctx, conds, args, limit, offset)
+}
+
+// profileText is everything a keyword is looked for in.
+const profileText = `(p.name || ' ' || COALESCE(p.role_title, '') || ' ' || COALESCE(p.tagline, '') || ' ' || COALESCE(p.about, '') || ' ' ||
+	array_to_string(p.services, ' ') || ' ' || array_to_string(p.areas, ' ') || ' ' || COALESCE(p.city_name, ''))`
+
+// placeConds adds the city, cities and country conditions of a filter.
+func placeConds(f Filter, add func(format string, v any)) {
 	if f.City != "" {
 		add(`p.city_code = $%d`, f.City)
 	}
@@ -428,13 +450,10 @@ func (s *PostgresStore) List(ctx context.Context, kind string, f Filter, limit, 
 	if f.Country != "" { // the profile's own country
 		add(`mk.code = $%d`, f.Country)
 	}
-	if f.Trade != "" {
-		add(`p.trade_code = $%d`, f.Trade)
-	}
-	for _, w := range strings.Fields(f.Q) {
-		add(`(p.name || ' ' || COALESCE(p.role_title, '') || ' ' || COALESCE(p.tagline, '') || ' ' || COALESCE(p.about, '') || ' ' ||
-		     array_to_string(p.services, ' ') || ' ' || array_to_string(p.areas, ' ') || ' ' || COALESCE(p.city_name, '')) ILIKE $%d`, "%"+likeEscaper.Replace(w)+"%")
-	}
+}
+
+// page counts and returns one page of public profiles matching conds.
+func (s *PostgresStore) page(ctx context.Context, conds []string, args []any, limit, offset int) ([]Record, int, error) {
 	where := strings.Join(conds, " AND ")
 	var total int
 	if err := s.pool.QueryRow(ctx, `SELECT count(*)`+profileFrom+`WHERE p.status = 'ACTIVE' AND p.verified AND `+where, args...).Scan(&total); err != nil {

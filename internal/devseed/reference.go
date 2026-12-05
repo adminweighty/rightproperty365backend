@@ -42,8 +42,8 @@ var directoryKindLabels = map[string][2]string{
 	"developers":        {"Property Developers", "Property Developer"},
 	"property-managers": {"Property Managers", "Property Manager"},
 	"solicitors":        {"Solicitors", "Solicitor"},
-	"hosts":             {"Hosts and Venues", "Host"},
-	"service-providers": {"Property Services", "Property Service Provider"},
+	"hosts":             {"Hosts", "Host"},
+	"service-providers": {"Tradesmen", "Tradesman"},
 }
 
 // ReferenceItems returns the baseline reference data: exactly the values the
@@ -200,6 +200,8 @@ func ReferenceItems() map[string][]reference.Item {
 	}
 	// Short stays, price periods and the United Kingdom, after the baseline.
 	addBackendReference(sets)
+	// The service categories of the Tradesmen directory (migration 0069).
+	addServiceCatalogue(sets)
 	// The agent CRM's contact types and sources (migration 0030).
 	addCRMReference(sets)
 	// The inspection checklist templates (migration 0038).

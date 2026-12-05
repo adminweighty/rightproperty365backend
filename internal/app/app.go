@@ -283,7 +283,11 @@ type Deps struct {
 	Listings      listings.Store
 	ListingSearch listings.Search
 	Directory     directory.Store
-	Mailer        identity.Mailer
+	// TradesmanBusiness creates the business profile of somebody who opts
+	// in to the Tradesmen directory without one (API 0.68.0). Nil with the
+	// Postgres directory store, which does it itself.
+	TradesmanBusiness directory.BusinessCreator
+	Mailer            identity.Mailer
 	// Onboarding holds the professional onboarding applications; Files is the
 	// private object storage their documents are kept in.
 	Onboarding onboarding.Store
@@ -532,6 +536,8 @@ func NewRouter(d Deps) (http.Handler, error) {
 	}
 	venuesSvc := VenuesService(d.Venues, listingsSvc, d.Listings, d.Markets, d.Reference, logger, d.Now)
 	listingsSvc.SetHourlyRates(venueRates{svc: venuesSvc})
+	// The venues (hourly property types) behind `rental` and `rental_kind` (API 0.68.0).
+	listingsSvc.SetHourlyTypes(HourlyTypes(referenceSvc))
 	venuesH := venues.NewHandler(venuesSvc, logger)
 	// Calendar downloads (API 0.39.0): the web app's pages and the platform
 	// sender as ORGANIZER, never a party's address.
@@ -576,6 +582,16 @@ func NewRouter(d Deps) (http.Handler, error) {
 		return nil, errors.New("app: no reviews store")
 	}
 	directorySvc.SetRatings(DirectoryRatings(d.Reviews))
+	// The Tradesmen directory (API 0.68.0): listings live with the profiles.
+	tradesmanStore, ok := d.Directory.(directory.TradesmanStore)
+	if !ok {
+		return nil, errors.New("app: the directory store cannot hold tradesman listings")
+	}
+	createBusiness := d.TradesmanBusiness
+	if pg, isPostgres := d.Directory.(*directory.PostgresStore); isPostgres && createBusiness == nil {
+		createBusiness = pg.CreateBusiness
+	}
+	directorySvc.SetTradesmen(tradesmanStore, ServiceCatalogue(d.Reference), createBusiness)
 	directoryH := directory.NewHandler(directorySvc, logger)
 	// The numbers behind "every listing is from a verified advertiser".
 	trustH := trust.NewHandler(trust.Sources{
@@ -786,6 +802,8 @@ func NewRouter(d Deps) (http.Handler, error) {
 		},
 	}, logger)
 	uploadLimiter := httpx.NewRateLimiter(UploadRequestsPerMinute, UploadRequestsBurst)
+	// Opting in to (or out of) the Tradesmen directory: a person does it a few times.
+	profileLimiter := httpx.NewRateLimiter(20, 10)
 
 	// The administrators' area: accounts, subscriptions, reference data,
 	// reports and the audit trail.
@@ -987,6 +1005,10 @@ func NewRouter(d Deps) (http.Handler, error) {
 		// time, and a stored, itemised quote (enquiry mode: no payment).
 		r.Get("/venues/{listingId}/availability", venuesH.Availability)
 		r.With(venueQuoteLimiter.Middleware).Post("/venues/{listingId}/quotes", venuesH.Quote)
+		// The Tradesmen directory (API 0.68.0): profiles that opted in, by
+		// the services they offer.
+		r.Get("/tradesmen", directoryH.Tradesmen)
+		r.Get("/tradesmen/services", directoryH.TradesmanServices)
 		r.Get("/directory", directoryH.Kinds)
 		r.Get("/directory/{kind}", directoryH.List)
 		r.Get("/directory/{kind}/{slug}", directoryH.Get)
@@ -1364,6 +1386,14 @@ func NewRouter(d Deps) (http.Handler, error) {
 		// The directory profiles the caller may manage, and their logos. The
 		// service decides who may change which (auth/capabilities.go): 404 for
 		// another organisation's profile, 403 for a member whose role may not.
+		// "List My Services in the Tradesmen Directory": every verified role
+		// but the seekers'. The service decides eligibility.
+		r.Route("/me/tradesman-listing", func(r chi.Router) {
+			r.Use(auth.RequireAuth)
+			r.Get("/", directoryH.MyTradesmanListing)
+			r.With(profileLimiter.Middleware).Put("/", directoryH.PutTradesmanListing)
+			r.With(profileLimiter.Middleware).Delete("/", directoryH.DeleteTradesmanListing)
+		})
 		r.Route("/me/profiles", func(r chi.Router) {
 			r.Use(auth.RequireAuth)
 			r.Get("/", directoryH.Mine)

@@ -54,10 +54,10 @@ func codes(items []refItem) string {
 // Row counts of the baseline data: a change here is a change to what the web shows.
 var wantSetSizes = map[string]int{
 	"deal_types": 2, "property_categories": 4, "property_types": 17, "request_types": 5, "contact_methods": 3,
-	"account_roles": 15, "directory_kinds": 7, "service_trades": 7, "cities": 14, "suburbs": 24, "listing_features": 59,
+	"account_roles": 15, "directory_kinds": 7, "service_trades": 41, "cities": 14, "suburbs": 24, "listing_features": 59,
 	"onboarding_documents": 10, "organisation_kinds": 6, "regions": 14, "price_periods": 2,
 	"contact_types": 5, "contact_sources": 7, "maintenance_categories": 8, "maintenance_priorities": 4,
-	"inspection_checklist_templates": 59, "development_amenities": 14,
+	"inspection_checklist_templates": 59, "development_amenities": 14, "service_categories": 11,
 }
 
 func TestReferenceAllSets(t *testing.T) {
@@ -122,7 +122,7 @@ func TestReferenceAllSets(t *testing.T) {
 		"contact_methods/PHONE": "Phone call", "account_roles/LANDLORD": "Landlord",
 		"account_roles/HOST": "Host", "account_roles/CONSUMER": "Prospective Buyer",
 		"account_roles/PRIVATE_SELLER": "Property Seller (Vendor)", "account_roles/SERVICE_PROVIDER": "Property Service Provider",
-		"organisation_kinds/AGENCY": "Real Estate Agency", "organisation_kinds/LAW_FIRM": "Law Firm", "directory_kinds/hosts": "Hosts and Venues",
+		"organisation_kinds/AGENCY": "Real Estate Agency", "organisation_kinds/LAW_FIRM": "Law Firm", "directory_kinds/hosts": "Hosts",
 		"directory_kinds/property-managers": "Property Managers", "service_trades/solar-power": "Solar power",
 		"suburbs/mount-pleasant": "Mount Pleasant", "listing_features/8-parking-bays": "8 parking bays",
 	} {
@@ -418,7 +418,7 @@ func TestMigrationSeedsTheSameReferenceRows(t *testing.T) {
 	sql := ""
 	for _, name := range []string{"0007_reference_data.up.sql", "0009_onboarding.up.sql", "0010_real_estate_roles.up.sql", "0012_locations.up.sql", "0013_uk_short_stays.up.sql", "0015_availability.up.sql",
 		"0016_logos_and_trust.up.sql", "0030_agent_crm.up.sql", "0032_venue_hourly.up.sql", "0037_maintenance.up.sql",
-		"0038_inspections.up.sql", "0046_developments.up.sql", "0067_directory_headings.up.sql", "0068_independent_agent_role.up.sql"} {
+		"0038_inspections.up.sql", "0046_developments.up.sql", "0067_directory_headings.up.sql", "0068_independent_agent_role.up.sql", "0069_tradesmen_directory.up.sql"} {
 		raw, err := os.ReadFile(filepath.Join("..", "..", "migrations", name))
 		if err != nil {
 			t.Fatal(err)

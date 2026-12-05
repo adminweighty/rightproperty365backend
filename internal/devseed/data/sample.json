@@ -1540,13 +1540,13 @@
    "code": "hosts",
    "title": "Hosts and venues",
    "singular": "Host",
-   "description": "Short-stay hosts and owners of showrooms and venues for hire."
+   "description": "People and businesses who host short stays."
   },
   {
    "code": "service-providers",
    "title": "Property services",
    "singular": "Service provider",
-   "description": "Plumbers, electricians, solar installers, borehole drillers, conveyancers, valuers and movers."
+   "description": "Builders, plumbers, electricians, security, cleaners and the other services a property needs."
   }
  ]
 }

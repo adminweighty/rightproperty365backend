@@ -135,6 +135,9 @@ type Detail struct {
 	// Projects are a developer's public development projects (API 0.44.0),
 	// the same cards as GET /v1/developments; absent for every other kind.
 	Projects any `json:"projects,omitempty"`
+	// Tradesman is set when the profile is listed in the Tradesmen
+	// directory (API 0.68.0): the services it offers. Null otherwise.
+	Tradesman *TradesmanInfo `json:"tradesman"`
 }
 
 // KindDevelopers is the directory kind of the property developers.
@@ -213,6 +216,10 @@ type Filter struct {
 	// be in (possibly empty: nothing matches). Stores filter on it; clients
 	// cannot set it.
 	Cities []string
+	// QServices, in the Tradesmen directory only: the services whose name
+	// (or category name) matches Q. A profile offering one of them matches
+	// Q too. Clients cannot set it.
+	QServices []string
 }
 
 // Entry is one sitemap entry.
@@ -288,6 +295,10 @@ type Service struct {
 	// means none.
 	projects           ProjectSource
 	developmentEntries DevelopmentEntries
+	// The Tradesmen directory (tradesmen.go); nil means none.
+	tradesmen      TradesmanStore
+	catalogue      CatalogueSource
+	createBusiness BusinessCreator
 }
 
 // SetRatings gives the Service the ratings of the reviews (API 0.36.4).
@@ -497,15 +508,46 @@ func (s *Service) List(ctx context.Context, kindCode string, f Filter, page, siz
 		return Page{}, err
 	}
 	fields := map[string]string{}
-	if _, ok := cities[f.City]; f.City != "" && !ok {
-		fields["city"] = "is not a known value; see GET /v1/reference/cities"
-	}
 	if _, ok := trades[f.Trade]; f.Trade != "" && !ok {
 		fields["trade"] = "is not a known value; see GET /v1/reference/service_trades"
 	}
 	places, err := s.placeNames(ctx)
 	if err != nil {
 		return Page{}, err
+	}
+	s.checkPlaces(&f, cities, places, fields)
+	if len(fields) > 0 {
+		return Page{}, &ValidationError{Fields: fields}
+	}
+
+	records, total, err := s.store.List(ctx, kindCode, f, size, (page-1)*size)
+	if err != nil {
+		return Page{}, fmt.Errorf("list profiles: %w", err)
+	}
+	out := Page{Kind: kind, Items: make([]Profile, 0, len(records)), Page: page, PageSize: size, Total: total, TotalPages: (total + size - 1) / size}
+	for _, r := range records {
+		p, _, err := s.present(ctx, r, cities, trades)
+		if err != nil {
+			return Page{}, err
+		}
+		places.locate(&p, r)
+		out.Items = append(out.Items, p)
+	}
+	ptrs := make([]*Profile, len(out.Items))
+	for i := range out.Items {
+		ptrs[i] = &out.Items[i]
+	}
+	if err := s.rate(ctx, records, ptrs); err != nil {
+		return Page{}, err
+	}
+	return out, nil
+}
+
+// checkPlaces validates the city, country and region of a filter and
+// resolves the region into the cities it covers (f.Cities).
+func (s *Service) checkPlaces(f *Filter, cities map[string]string, places placeNames, fields map[string]string) {
+	if _, ok := cities[f.City]; f.City != "" && !ok {
+		fields["city"] = "is not a known value; see GET /v1/reference/cities"
 	}
 	// Country and region narrow by the profile's city. The chain is checked
 	// like the listings search: a mismatch is reported on the narrower one.
@@ -542,31 +584,6 @@ func (s *Service) List(ctx context.Context, kindCode string, f Filter, page, siz
 			sort.Strings(f.Cities)
 		}
 	}
-	if len(fields) > 0 {
-		return Page{}, &ValidationError{Fields: fields}
-	}
-
-	records, total, err := s.store.List(ctx, kindCode, f, size, (page-1)*size)
-	if err != nil {
-		return Page{}, fmt.Errorf("list profiles: %w", err)
-	}
-	out := Page{Kind: kind, Items: make([]Profile, 0, len(records)), Page: page, PageSize: size, Total: total, TotalPages: (total + size - 1) / size}
-	for _, r := range records {
-		p, _, err := s.present(ctx, r, cities, trades)
-		if err != nil {
-			return Page{}, err
-		}
-		places.locate(&p, r)
-		out.Items = append(out.Items, p)
-	}
-	ptrs := make([]*Profile, len(out.Items))
-	for i := range out.Items {
-		ptrs[i] = &out.Items[i]
-	}
-	if err := s.rate(ctx, records, ptrs); err != nil {
-		return Page{}, err
-	}
-	return out, nil
 }
 
 // Get returns one profile with its agents and listings.
@@ -599,6 +616,9 @@ func (s *Service) Get(ctx context.Context, kindCode, slug string) (Detail, error
 		return Detail{}, err
 	}
 	d := Detail{Profile: p, Agents: []listings.ProfileRef{}, Listings: owned}
+	if d.Tradesman, err = s.tradesmanInfo(ctx, r); err != nil {
+		return Detail{}, err
+	}
 	if d.Listings == nil {
 		d.Listings = []listings.Listing{}
 	}
@@ -691,6 +711,8 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, r, http.StatusNotFound, CodeProfileNotFound, "This profile does not exist.", nil)
 	case errors.Is(err, ErrLogoNotFound):
 		httpx.WriteError(w, r, http.StatusNotFound, CodeLogoNotFound, "This profile has no logo.", nil)
+	case errors.Is(err, ErrTradesmenNotEligible):
+		httpx.WriteError(w, r, http.StatusForbidden, CodeTradesmenNotEligible, "Only a verified professional or property owner account can be listed in the Tradesmen directory.", nil)
 	case errors.Is(err, ErrForbidden):
 		httpx.WriteError(w, r, http.StatusForbidden, httpx.CodeForbidden, "You do not have permission to do this.", nil)
 	case errors.Is(err, ErrLogoTooLarge), errors.As(err, &tooLarge):

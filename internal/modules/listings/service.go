@@ -28,7 +28,9 @@ type Service struct {
 	intake Intake
 	// hourly supplies the hourly booking summary; nil means none.
 	hourly HourlyRates
-	now    func() time.Time
+	// hourlyTypes supplies the property types hired by the hour; nil means none.
+	hourlyTypes func(ctx context.Context) (map[string]bool, error)
+	now         func() time.Time
 }
 
 // SetIntake gives the Service the application intake behind a listing's
@@ -39,9 +41,75 @@ func (s *Service) SetIntake(i Intake) { s.intake = i }
 // `hourly_booking`.
 func (s *Service) SetHourlyRates(h HourlyRates) { s.hourly = h }
 
-// withHourly sets `hourly_booking` on the listings that have hourly settings.
+// SetHourlyTypes gives the Service the property types hired by the hour
+// (the venues), behind the `rental` filter and a listing's `rental_kind`.
+func (s *Service) SetHourlyTypes(types func(ctx context.Context) (map[string]bool, error)) {
+	s.hourlyTypes = types
+}
+
+// venueTypes returns the property types hired by the hour (none when the
+// Service was not given them).
+func (s *Service) venueTypes(ctx context.Context) (map[string]bool, error) {
+	if s.hourlyTypes == nil {
+		return map[string]bool{}, nil
+	}
+	types, err := s.hourlyTypes(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("load the hourly property types: %w", err)
+	}
+	return types, nil
+}
+
+// resolveRental checks the `rental` filter and gives the adapters the
+// hourly property types. A kind of rental implies deal=rent.
+func (s *Service) resolveRental(ctx context.Context, q *Query, fields map[string]string) error {
+	if q.Rental == "" {
+		return nil
+	}
+	if q.Rental != RentalLong && q.Rental != RentalShort && q.Rental != RentalVenue {
+		fields["rental"] = "must be long, short or venue"
+		return nil
+	}
+	switch q.Deal {
+	case "":
+		q.Deal = DealRent
+	case DealRent:
+	default:
+		fields["rental"] = "applies to deal=rent only"
+		return nil
+	}
+	types, err := s.venueTypes(ctx)
+	if err != nil {
+		return err
+	}
+	q.HourlyTypes = make([]string, 0, len(types))
+	for code := range types {
+		q.HourlyTypes = append(q.HourlyTypes, code)
+	}
+	sort.Strings(q.HourlyTypes)
+	return nil
+}
+
+// withHourly sets `rental_kind` on every listing and `hourly_booking` on
+// the listings that have hourly settings.
 func (s *Service) withHourly(ctx context.Context, records []Record, out []Listing) error {
-	if s.hourly == nil || len(records) == 0 {
+	if len(records) == 0 {
+		return nil
+	}
+	types, err := s.venueTypes(ctx)
+	if err != nil {
+		return err
+	}
+	kinds := map[uuid.UUID]string{}
+	for _, r := range records {
+		kinds[r.ID] = RentalKindOf(r.Deal, r.Category, r.PropertyType, func(t string) bool { return types[t] })
+	}
+	for i := range out {
+		if kind := kinds[out[i].ID]; kind != "" {
+			out[i].RentalKind = &kind
+		}
+	}
+	if s.hourly == nil {
 		return nil
 	}
 	summaries, err := s.hourly.HourlySummaries(ctx, records)
@@ -631,6 +699,9 @@ func (s *Service) Resolve(ctx context.Context, q Query) (Query, map[string]strin
 		return q, nil, err
 	}
 	if err := s.resolveStay(ctx, &q, fields); err != nil {
+		return q, nil, err
+	}
+	if err := s.resolveRental(ctx, &q, fields); err != nil {
 		return q, nil, err
 	}
 	if err := s.chooseCurrency(ctx, &q, fields); err != nil {

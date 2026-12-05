@@ -59,6 +59,10 @@ const (
 	// SetDevelopmentAmenities: the amenities a development project may list
 	// (API 0.44.0): clubhouse, borehole water, 24-hour security, ...
 	SetDevelopmentAmenities = "development_amenities"
+	// SetServiceCategories: the categories of the Tradesmen directory (API
+	// 0.68.0). A service (a service_trades row) names its category in
+	// parent_code. Both levels are administered like any other set.
+	SetServiceCategories = "service_categories"
 )
 
 // Sets returns every set code in the order the API lists them.
@@ -68,6 +72,7 @@ func Sets() []string {
 		SetAccountRoles, SetDirectoryKinds, SetServiceTrades, SetRegions, SetCities, SetSuburbs, SetListingFeatures,
 		SetOnboardingDocuments, SetOrganisationKinds, SetPricePeriods, SetContactTypes, SetContactSources,
 		SetMaintenanceCategories, SetMaintenancePriorities, SetInspectionChecklistTemplates, SetDevelopmentAmenities,
+		SetServiceCategories,
 	}
 }
 
@@ -190,7 +195,27 @@ func (s *Service) Set(ctx context.Context, set, market string) ([]Item, error) {
 	if items == nil {
 		items = []Item{}
 	}
-	return items, nil
+	return s.offered(ctx, set, items)
+}
+
+// offered drops the services whose category is inactive: deactivating a
+// category hides everything under it, without touching the services' own
+// rows. Every other set is returned as it is.
+func (s *Service) offered(ctx context.Context, set string, items []Item) ([]Item, error) {
+	if set != SetServiceTrades {
+		return items, nil
+	}
+	categories, err := s.ActiveCodes(ctx, SetServiceCategories)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Item, 0, len(items))
+	for _, it := range items {
+		if it.ParentCode == nil || slices.Contains(categories, *it.ParentCode) {
+			out = append(out, it)
+		}
+	}
+	return out, nil
 }
 
 // All returns the active rows of every set, keyed by set code.
@@ -206,6 +231,9 @@ func (s *Service) All(ctx context.Context, market string) (map[string][]Item, er
 		}
 		if items == nil {
 			items = []Item{}
+		}
+		if items, err = s.offered(ctx, set, items); err != nil {
+			return nil, err
 		}
 		out[set] = items
 	}

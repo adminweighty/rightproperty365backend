@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: RightProperty365 API
-  version: 0.67.0
+  version: 0.68.0
   summary: Global property marketplace API (every country; Zimbabwe and the United Kingdom first).
   description: |
     Versioned REST API for RightProperty365.
@@ -1610,7 +1610,8 @@ paths:
         | `contact_methods` | `preferred_contact_method` | — |
         | `account_roles` | `roles` at registration | `group`, `requires_verification` |
         | `directory_kinds` | directory sections and `recipient.kind` | `singular_label`, `description` |
-        | `service_trades` | service-provider trades | — |
+        | `service_trades` | the services of the Tradesmen directory (was "trades"); `parent_code` is the category | `service_categories` |
+        | `service_categories` | service categories of the Tradesmen directory (0.68.0) | — |
         | `regions` | regions (provinces, states, nations) of a market; Zimbabwe has its ten provinces, the United Kingdom its four nations, most other countries none yet | `market_code` |
         | `cities` | cities of a market | `market_code`, `parent_code` = its region |
         | `suburbs` | suburbs of a city | `market_code`, `parent_code` = its city |
@@ -1860,6 +1861,13 @@ paths:
           description: A `deal_types` code.
           schema: { type: string }
           example: sale
+        - name: rental
+          in: query
+          description: |
+            New in 0.68.0: `long` (rentals by the month or longer), `short` (short stays) or
+            `venue` (hourly-bookable venues). Implies `deal=rent`; `400` on `rental` with
+            `deal=sale` or an unknown value. A venue is never returned for `long` or `short`.
+          schema: { type: string, enum: [long, short, venue] }
         - name: category
           in: query
           description: |
@@ -3599,6 +3607,179 @@ paths:
           $ref: "#/components/responses/InternalError"
         "504":
           $ref: "#/components/responses/Timeout"
+
+  /v1/tradesmen:
+    get:
+      tags: [directory]
+      operationId: listTradesmen
+      summary: The Tradesmen directory (new in 0.68.0)
+      x-visibility-rule: Only a profile that opted in, is published and verified, and offers at least one active service of an active category is returned.
+      description: |
+        Everybody who chose "List My Services in the Tradesmen Directory", whatever their role:
+        an item's `kind` is the kind of the profile that is listed (an agency that opted in has
+        `kind: agencies`), so open it with its own `kind` and `slug`. Sponsored first, then by
+        name. A tradesman appears under every category and service they selected. No phone number,
+        email address or street address is returned; contact is `POST /v1/business-enquiries`.
+      parameters:
+        - { name: category, in: query, schema: { type: string }, description: "A `service_categories` code. `400` on `category` when unknown or inactive." }
+        - { name: service, in: query, schema: { type: string }, description: "A `service_trades` code. `400` on `service` when unknown, inactive, or not in `category`." }
+        - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: "Free text: every word must match the profile, or the text names a service or category the tradesman offers." }
+        - { name: country, in: query, schema: { type: string, pattern: "^[A-Za-z]{2}$" }, description: "As on `GET /v1/directory/{kind}`." }
+        - { name: region, in: query, schema: { type: string }, description: "A `regions` code." }
+        - { name: city, in: query, schema: { type: string }, description: "A `cities` code." }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 48, default: 12 } }
+      responses:
+        "200":
+          description: One page of tradesmen.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TradesmanPage"
+        "400":
+          description: "`VALIDATION_FAILED` with fields `category`, `service`, `q`, `country`, `region`, `city`, `page` or `page_size`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /v1/tradesmen/services:
+    get:
+      tags: [directory]
+      operationId: listTradesmanServices
+      summary: Service categories and their services, with counts (new in 0.68.0)
+      description: |
+        The active categories that have at least one active service, in `sort_order`, each with
+        its active services. `count` is the number of public tradesmen offering it. The same rows
+        are the reference sets `service_categories` and `service_trades` (whose `parent_code` is
+        the category); administrators manage both through `/v1/admin/reference/{set}`.
+      responses:
+        "200":
+          description: The catalogue.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [categories]
+                properties:
+                  categories:
+                    type: array
+                    items:
+                      type: object
+                      required: [code, label, description, count, services]
+                      properties:
+                        code: { type: string, examples: [plumbing-services] }
+                        label: { type: string, examples: [Plumbing Services] }
+                        description: { type: string }
+                        count: { type: integer, minimum: 0 }
+                        services:
+                          type: array
+                          items:
+                            type: object
+                            required: [code, label, count]
+                            properties:
+                              code: { type: string, examples: [plumbing] }
+                              label: { type: string, examples: [Plumbing] }
+                              count: { type: integer, minimum: 0 }
+
+  /v1/me/tradesman-listing:
+    get:
+      tags: [directory]
+      operationId: getMyTradesmanListing
+      summary: My listing in the Tradesmen directory (new in 0.68.0)
+      security: [{ cookieSession: [] }, { bearerToken: [] }]
+      description: |
+        Whether the signed-in person may list their services, whether they do, the public profile
+        the listing uses and the services chosen. Every account role except the seeker roles
+        (CONSUMER, TENANT) may opt in once the role is ACTIVE.
+      responses:
+        "200":
+          description: The listing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TradesmanListing"
+        "401":
+          description: "`UNAUTHENTICATED`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+    put:
+      tags: [directory]
+      operationId: putMyTradesmanListing
+      summary: Opt in, or replace the services (new in 0.68.0)
+      security: [{ cookieSession: [] }, { bearerToken: [] }]
+      description: |
+        Lists the person's services, or replaces the selection. The listing uses the business
+        profile of an organisation the person owns or manages, else their own agent profile; when
+        there is neither (`needs_business`), `business` creates a service-provider business with
+        the person as owner and a public `service-providers` profile. One profile per business:
+        a second one is never made.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [services]
+              properties:
+                services:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  items: { type: string }
+                  description: Active `service_trades` codes of active categories.
+                business:
+                  type: object
+                  description: Only when `needs_business`; ignored otherwise.
+                  properties:
+                    name: { type: string, maxLength: 120 }
+                    description: { type: string, maxLength: 2000 }
+                    country: { type: string, description: The code of an enabled country. }
+                    city: { type: string, description: "A `cities` code of that country; or send `city_name`." }
+                    city_name: { type: string }
+                    region_name: { type: string }
+      responses:
+        "200":
+          description: The listing, now listed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TradesmanListing"
+        "400":
+          description: "`VALIDATION_FAILED` with fields `services`, `business.name`, `business.description`, `business.country`, `business.city`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: "`UNAUTHENTICATED`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: "`TRADESMEN_NOT_ELIGIBLE`: a seeker-only account, or a role that is not verified yet."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+    delete:
+      tags: [directory]
+      operationId: deleteMyTradesmanListing
+      summary: Opt out (new in 0.68.0)
+      security: [{ cookieSession: [] }, { bearerToken: [] }]
+      description: Removes the listing from the public directory at once. The selection is kept for opting in again.
+      responses:
+        "204":
+          description: Opted out (also when the person was not listed).
+        "401":
+          description: "`UNAUTHENTICATED`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
 
   /v1/trust/summary:
     get:
@@ -20969,6 +21150,10 @@ components:
             - $ref: "#/components/schemas/ListingHourlyBooking"
             - type: "null"
           description: "New in 0.33.0. Null unless the property type is hourly_bookable and the lister saved hourly settings; show the booking widget only when `enabled`."
+        rental_kind:
+          type: [string, "null"]
+          enum: [long, short, venue, null]
+          description: "New in 0.68.0. Null for a sale. `short`: a short stay, priced per night. `venue`: a property type that is hourly_bookable. `long`: every other rental."
       example:
         id: 0195c0de-0000-7000-8000-000000000001
         slug: four-bedroom-family-home-borrowdale
@@ -21475,6 +21660,88 @@ components:
               description: "Kind `developers` only (absent for every other kind; new in 0.44.0): the developer's public development projects, most recently published first."
               items:
                 $ref: "#/components/schemas/DevelopmentCard"
+            tradesman:
+              type: [object, "null"]
+              description: "New in 0.68.0. Null unless the profile is listed in the Tradesmen directory; then the active services it offers."
+              required: [services]
+              properties:
+                services:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/TradesmanService"
+
+    TradesmanService:
+      type: object
+      required: [code, label, category]
+      properties:
+        code: { type: string, examples: [plumbing] }
+        label: { type: string, examples: [Plumbing] }
+        category:
+          type: object
+          required: [code, label]
+          properties:
+            code: { type: string, examples: [plumbing-services] }
+            label: { type: string, examples: [Plumbing Services] }
+
+    TradesmanPage:
+      type: object
+      required: [items, page, page_size, total, total_pages]
+      properties:
+        items:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/DirectoryProfile"
+              - type: object
+                required: [offered_services]
+                properties:
+                  offered_services:
+                    type: array
+                    description: The active services the tradesman offers.
+                    items:
+                      $ref: "#/components/schemas/TradesmanService"
+        page: { type: integer, minimum: 1 }
+        page_size: { type: integer, minimum: 1, maximum: 48 }
+        total: { type: integer, minimum: 0 }
+        total_pages: { type: integer, minimum: 0 }
+
+    TradesmanListing:
+      type: object
+      required: [eligible, reason, listed, needs_business, profile, services, limits]
+      properties:
+        eligible: { type: boolean }
+        reason:
+          type: [string, "null"]
+          enum: [SEEKER_ONLY, ROLE_NOT_VERIFIED, null]
+          description: Why not eligible; null when eligible.
+        listed: { type: boolean }
+        needs_business: { type: boolean, description: "No profile to reuse: the first PUT must send `business`." }
+        profile:
+          type: [object, "null"]
+          description: "The public profile the listing uses. `public` false: saved, but not shown until the profile is verified and active."
+          required: [kind, slug, name, public]
+          properties:
+            kind: { type: string }
+            slug: { type: string }
+            name: { type: string }
+            public: { type: boolean }
+        services:
+          type: array
+          description: "The selection, including services that are now inactive (`active: false`: kept, not shown)."
+          items:
+            allOf:
+              - $ref: "#/components/schemas/TradesmanService"
+              - type: object
+                required: [active]
+                properties:
+                  active: { type: boolean }
+        limits:
+          type: object
+          required: [services, name, description]
+          properties:
+            services: { type: integer, examples: [20] }
+            name: { type: integer, examples: [120] }
+            description: { type: integer, examples: [2000] }
 
     DirectoryPage:
       type: object
@@ -21503,6 +21770,7 @@ components:
         - account_roles
         - directory_kinds
         - service_trades
+        - service_categories
         - regions
         - cities
         - suburbs
@@ -21586,7 +21854,7 @@ components:
           type: object
           description: Every set, keyed by its code. All thirteen keys are always present.
           additionalProperties: false
-          required: [deal_types, property_categories, property_types, request_types, contact_methods, account_roles, directory_kinds, service_trades, cities, suburbs, listing_features, onboarding_documents, organisation_kinds]
+          required: [deal_types, property_categories, property_types, request_types, contact_methods, account_roles, directory_kinds, service_trades, service_categories, cities, suburbs, listing_features, onboarding_documents, organisation_kinds]
           properties:
             deal_types: { type: array, items: { $ref: "#/components/schemas/ReferenceItem" } }
             property_categories: { type: array, items: { $ref: "#/components/schemas/ReferenceItem" } }
@@ -21596,6 +21864,7 @@ components:
             account_roles: { type: array, items: { $ref: "#/components/schemas/ReferenceItem" } }
             directory_kinds: { type: array, items: { $ref: "#/components/schemas/ReferenceItem" } }
             service_trades: { type: array, items: { $ref: "#/components/schemas/ReferenceItem" } }
+            service_categories: { type: array, items: { $ref: "#/components/schemas/ReferenceItem" } }
             cities: { type: array, items: { $ref: "#/components/schemas/ReferenceItem" } }
             suburbs: { type: array, items: { $ref: "#/components/schemas/ReferenceItem" } }
             listing_features: { type: array, items: { $ref: "#/components/schemas/ReferenceItem" } }

@@ -504,6 +504,27 @@ module that owns it, with that module's own scoping (the `dashboard` module owns
 seeker saved searches and alerts. (Conversion funnels and response-time KPIs: API 0.38.0; replies
 to the customer: API 0.46.0, below.)
 
+## Tradesmen directory, Hosts, Venues and rental kinds (API 0.68.0)
+
+Contract for the clients: `contract-0.68-tradesmen-venues-rentals.md` (handover notes). Migration 0069.
+
+- **Two admin-managed levels.** `service_categories` (new reference set) and `service_trades` (the old trades, now
+  the individual services, each with `parent_code` = its category). Both are administered through the existing
+  `/v1/admin/reference/{set}` (create, edit, deactivate, reactivate; never delete; every change audited). A service
+  whose category is inactive is treated as inactive.
+- **Opting in.** `GET|PUT|DELETE /v1/me/tradesman-listing`. Every account role except CONSUMER and TENANT, once the
+  role is ACTIVE; `403 TRADESMEN_NOT_ELIGIBLE` otherwise. The listing reuses the person's business profile (a managed
+  organisation's, else their agent profile); with neither, `business` (name, description, location) creates a
+  service-provider organisation owned by the person and its `service-providers` profile. Never a second profile.
+  Opting out keeps the selection. Tables `tradesman_listings` and `tradesman_listing_services`.
+- **Public.** `GET /v1/tradesmen` (filters `category`, `service`, `q`, `country`, `region`, `city`) and
+  `GET /v1/tradesmen/services` (catalogue with counts). A profile detail gains `tradesman`.
+  Existing service providers with a trade were listed by the migration with that trade as their one service.
+- **Labels.** Directory kind `service-providers` is "Tradesmen"; `hosts` is "Hosts" (was "Hosts and Venues").
+- **Venues and rental kinds.** `GET /v1/listings?rental=long|short|venue` and `rental_kind` on every listing. A venue
+  is a rental whose property type is `hourly_bookable`; it is never returned as `long` or `short`. The deal code and
+  its label ("To rent") are unchanged: "Rentals & Short-Lets" is client wording.
+
 ## Personal time zone, display only (API 0.62.0)
 
 The user asked: "can a user have an option of setting their timezone to view their data with this time. But originally
@@ -3736,7 +3757,8 @@ Optional `?market=ZW` keeps that market's rows plus the rows that apply everywhe
 | `contact_methods` | 3 | `EMAIL`, `PHONE`, `WHATSAPP` |
 | `account_roles` | 11 | with `group` (code, label, sort) and `requires_verification`; **never** a platform role |
 | `directory_kinds` | 6 | with `singular_label` and `description` |
-| `service_trades` | 7 | service-provider trades |
+| `service_trades` | 41 | services of the Tradesmen directory (each under a `service_categories` row) |
+| `service_categories` | 11 | service categories of the Tradesmen directory |
 | `regions` | 14 | `ZW`: Zimbabwe's ten provinces (codes are slugs, e.g. `matabeleland-north`); `GB`: `england`, `scotland`, `wales`, `northern-ireland`. Every other country has none yet |
 | `cities` | 14 | `ZW`: 4; `GB`: 10. `parent_code` is the region (Harare -> `harare`, Bulawayo -> `bulawayo`, Mutare -> `manicaland`, Victoria Falls -> `matabeleland-north`; London -> `england`, Edinburgh -> `scotland`, ...) |
 | `suburbs` | 24 | `ZW`: 18; `GB`: 6. `parent_code` is the city |
