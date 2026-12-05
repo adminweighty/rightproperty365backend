@@ -54,6 +54,8 @@ type Store interface {
 	// SettingsOf returns the settings of those listings among ids that have
 	// some (without their fees: the cards' summary).
 	SettingsOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]Settings, error)
+	// EnabledListings returns the listings whose hourly hire is switched on.
+	EnabledListings(ctx context.Context) ([]uuid.UUID, error)
 	// PutSettings stores (replaces) a listing's settings.
 	PutSettings(ctx context.Context, s Settings) error
 

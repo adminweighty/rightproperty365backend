@@ -525,6 +525,28 @@ func TestRentalKinds(t *testing.T) {
 			t.Fatalf("rental=%s with deal=rent: %v", kind, with)
 		}
 	}
+	// A venue is a listing whose hourly hire is switched on, not any listing of
+	// a type that could be: an office to let by the month is a long rental.
+	rentals := decode[struct {
+		Items []struct {
+			PropertyType  struct{ Code string }   `json:"property_type"`
+			RentalKind    *string                 `json:"rental_kind"`
+			HourlyBooking *struct{ Enabled bool } `json:"hourly_booking"`
+		} `json:"items"`
+	}](t, e.get("/v1/listings?deal=rent&page_size=48"))
+	offices := 0
+	for _, it := range rentals.Items {
+		on := it.HourlyBooking != nil && it.HourlyBooking.Enabled
+		if (it.RentalKind != nil && *it.RentalKind == "venue") != on {
+			t.Fatalf("a %s with hourly hire on=%v has rental_kind %v", it.PropertyType.Code, on, it.RentalKind)
+		}
+		if it.PropertyType.Code == "office" && !on {
+			offices++
+		}
+	}
+	if offices == 0 {
+		t.Fatal("the samples have no office let by the month: the case is not covered")
+	}
 	// "let" is long and short together: every rental that is not a venue.
 	if let := kinds("&rental=let"); len(let) != 2 || let["long"] != all["long"] || let["short"] != all["short"] {
 		t.Fatalf("rental=let: %v of %v", let, all)

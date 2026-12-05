@@ -149,15 +149,21 @@ func BuildSearchBody(q Query, now time.Time) J {
 	if hourlyTypes == nil {
 		hourlyTypes = []string{}
 	}
+	venueIDs := make([]string, 0, len(q.VenueIDs))
+	for _, id := range q.VenueIDs {
+		venueIDs = append(venueIDs, id.String())
+	}
+	// A venue: its type can be hired by the hour and its lister switched that on.
+	venue := J{"bool": J{"filter": []any{J{"terms": J{"property_type": hourlyTypes}}, J{"terms": J{"id": venueIDs}}}}}
 	switch q.Rental {
 	case RentalLong:
-		filter = append(filter, J{"bool": J{"must_not": []any{J{"term": J{"category": CategoryShortStay}}, J{"terms": J{"property_type": hourlyTypes}}}}})
+		filter = append(filter, J{"bool": J{"must_not": []any{J{"term": J{"category": CategoryShortStay}}, venue}}})
 	case RentalShort:
-		filter = append(filter, J{"term": J{"category": CategoryShortStay}}, J{"bool": J{"must_not": []any{J{"terms": J{"property_type": hourlyTypes}}}}})
+		filter = append(filter, J{"term": J{"category": CategoryShortStay}}, J{"bool": J{"must_not": []any{venue}}})
 	case RentalVenue:
-		filter = append(filter, J{"terms": J{"property_type": hourlyTypes}})
+		filter = append(filter, venue)
 	case RentalLet:
-		filter = append(filter, J{"bool": J{"must_not": []any{J{"terms": J{"property_type": hourlyTypes}}}}})
+		filter = append(filter, J{"bool": J{"must_not": []any{venue}}})
 	}
 	if q.HasPhotos {
 		filter = append(filter, J{"term": J{"has_photos": true}})

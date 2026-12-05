@@ -251,6 +251,11 @@ type Summary struct {
 	IncrementMinutes int
 }
 
+// EnabledListings returns the listings whose hourly hire is switched on.
+func (s *Service) EnabledListings(ctx context.Context) ([]uuid.UUID, error) {
+	return s.d.Store.EnabledListings(ctx)
+}
+
 // Summaries returns the hourly booking summary of those listings whose
 // property type (types: listing id -> property type code) is
 // hourly_bookable and that have settings. Enabled is the lister's switch.

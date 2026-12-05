@@ -522,7 +522,8 @@ Contract for the clients: `contract-0.68-tradesmen-venues-rentals.md` (handover 
   Existing service providers with a trade were listed by the migration with that trade as their one service.
 - **Labels.** Directory kind `service-providers` is "Tradesmen"; `hosts` is "Hosts" (was "Hosts and Venues").
 - **Venues and rental kinds.** `GET /v1/listings?rental=long|short|venue|let` (`let` = long and short together, never a venue) and `rental_kind` on every listing. A venue
-  is a rental whose property type is `hourly_bookable`; it is never returned as `long` or `short`. The deal code and
+  is a rental whose property type is `hourly_bookable` and whose lister switched hourly hire on (`hourly_booking.enabled`);
+  an office let by the month is a long rental; it is never returned as `long` or `short`. The deal code and
   its label ("To rent") are unchanged: "Rentals & Short-Lets" is client wording.
 
 ## Personal time zone, display only (API 0.62.0)

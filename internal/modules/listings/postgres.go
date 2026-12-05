@@ -427,15 +427,23 @@ func where(q Query, now time.Time, skip string) *builder {
 	if hourlyTypes == nil {
 		hourlyTypes = []string{}
 	}
-	switch q.Rental {
-	case RentalLong:
-		b.add(`(l.category <> '`+CategoryShortStay+`' AND NOT (l.property_type = ANY(%s::text[])))`, hourlyTypes)
-	case RentalShort:
-		b.add(`(l.category = '`+CategoryShortStay+`' AND NOT (l.property_type = ANY(%s::text[])))`, hourlyTypes)
-	case RentalVenue:
-		b.add(`l.property_type = ANY(%s::text[])`, hourlyTypes)
-	case RentalLet:
-		b.add(`NOT (l.property_type = ANY(%s::text[]))`, hourlyTypes)
+	if q.Rental != "" {
+		venueIDs := q.VenueIDs
+		if venueIDs == nil {
+			venueIDs = []uuid.UUID{}
+		}
+		// A venue: its type can be hired by the hour and its lister switched that on.
+		venue := fmt.Sprintf(`(l.property_type = ANY(%s::text[]) AND l.id = ANY(%s::uuid[]))`, b.arg(hourlyTypes), b.arg(venueIDs))
+		switch q.Rental {
+		case RentalLong:
+			b.conds = append(b.conds, `(l.category <> '`+CategoryShortStay+`' AND NOT `+venue+`)`)
+		case RentalShort:
+			b.conds = append(b.conds, `(l.category = '`+CategoryShortStay+`' AND NOT `+venue+`)`)
+		case RentalVenue:
+			b.conds = append(b.conds, venue)
+		case RentalLet:
+			b.conds = append(b.conds, `NOT `+venue)
+		}
 	}
 	if q.HasPhotos {
 		b.conds = append(b.conds, `EXISTS (SELECT 1 FROM listing_photos lp WHERE lp.listing_id = l.id AND lp.approved_at IS NOT NULL)`)

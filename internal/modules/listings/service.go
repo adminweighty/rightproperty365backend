@@ -87,36 +87,38 @@ func (s *Service) resolveRental(ctx context.Context, q *Query, fields map[string
 		q.HourlyTypes = append(q.HourlyTypes, code)
 	}
 	sort.Strings(q.HourlyTypes)
+	q.VenueIDs = []uuid.UUID{}
+	if s.hourly != nil {
+		if q.VenueIDs, err = s.hourly.HourlyListings(ctx); err != nil {
+			return fmt.Errorf("load the listings hired by the hour: %w", err)
+		}
+	}
 	return nil
 }
 
 // withHourly sets `rental_kind` on every listing and `hourly_booking` on
-// the listings that have hourly settings.
+// the listings that have hourly settings. A venue is a rental whose hourly
+// hire is switched on.
 func (s *Service) withHourly(ctx context.Context, records []Record, out []Listing) error {
 	if len(records) == 0 {
 		return nil
 	}
-	types, err := s.venueTypes(ctx)
-	if err != nil {
-		return err
+	// The summaries cover only property types that can be hired by the hour.
+	summaries := map[uuid.UUID]HourlyBookingSummary{}
+	if s.hourly != nil {
+		var err error
+		if summaries, err = s.hourly.HourlySummaries(ctx, records); err != nil {
+			return fmt.Errorf("load hourly settings: %w", err)
+		}
 	}
 	kinds := map[uuid.UUID]string{}
 	for _, r := range records {
-		kinds[r.ID] = RentalKindOf(r.Deal, r.Category, r.PropertyType, func(t string) bool { return types[t] })
+		kinds[r.ID] = RentalKindOf(r.Deal, r.Category, summaries[r.ID].Enabled)
 	}
 	for i := range out {
 		if kind := kinds[out[i].ID]; kind != "" {
 			out[i].RentalKind = &kind
 		}
-	}
-	if s.hourly == nil {
-		return nil
-	}
-	summaries, err := s.hourly.HourlySummaries(ctx, records)
-	if err != nil {
-		return fmt.Errorf("load hourly settings: %w", err)
-	}
-	for i := range out {
 		if summary, ok := summaries[out[i].ID]; ok {
 			out[i].HourlyBooking = &summary
 		}

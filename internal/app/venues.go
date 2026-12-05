@@ -112,6 +112,12 @@ func (v venueRates) HourlySummaries(ctx context.Context, records []listings.Reco
 	return out, nil
 }
 
+// HourlyListings implements listings.HourlyRates: the listings whose hourly
+// hire is switched on, behind the `rental` filter (API 0.68.0).
+func (v venueRates) HourlyListings(ctx context.Context) ([]uuid.UUID, error) {
+	return v.svc.EnabledListings(ctx)
+}
+
 // VenueNotices loads the data behind a venue booking email (the
 // notification handlers' venue source).
 func VenueNotices(store venues.Store, listingStore listings.Store, marketStore markets.Store, referenceStore reference.Store,

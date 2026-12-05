@@ -473,12 +473,14 @@ const (
 )
 
 // RentalKindOf says which kind of rental a listing is ("" for a sale).
-// hourly reports whether a property type is hired by the hour.
-func RentalKindOf(deal, category, propertyType string, hourly func(string) bool) string {
+// venue says whether the listing is hired by the hour: its property type
+// allows it AND its lister has switched hourly hire on. An office to let by
+// the month is an ordinary rental, though an office can be hired by the hour.
+func RentalKindOf(deal, category string, venue bool) string {
 	switch {
 	case deal != DealRent:
 		return ""
-	case hourly(propertyType):
+	case venue:
 		return RentalVenue
 	case category == CategoryShortStay:
 		return RentalShort
@@ -487,11 +489,11 @@ func RentalKindOf(deal, category, propertyType string, hourly func(string) bool)
 }
 
 // rentalMatches applies the `rental` filter to one listing.
-func (q Query) rentalMatches(category, propertyType string) bool {
+func (q Query) rentalMatches(id uuid.UUID, category, propertyType string) bool {
 	if q.Rental == "" {
 		return true
 	}
-	kind := RentalKindOf(DealRent, category, propertyType, func(t string) bool { return slices.Contains(q.HourlyTypes, t) })
+	kind := RentalKindOf(DealRent, category, slices.Contains(q.HourlyTypes, propertyType) && slices.Contains(q.VenueIDs, id))
 	if q.Rental == RentalLet {
 		return kind != RentalVenue
 	}
@@ -509,6 +511,8 @@ type HourlyBookingSummary struct {
 // HourlyRates supplies the HourlyBookingSummary of listings (the venues module).
 type HourlyRates interface {
 	HourlySummaries(ctx context.Context, records []Record) (map[uuid.UUID]HourlyBookingSummary, error)
+	// HourlyListings returns every listing whose hourly hire is switched on.
+	HourlyListings(ctx context.Context) ([]uuid.UUID, error)
 }
 
 // ApplicationsSummary is what a public listing says about its application
@@ -734,9 +738,12 @@ type Query struct {
 	CityRegion map[string]string
 	// Rental is "long", "short" or "venue" ("" for any): which kind of
 	// rental to keep. It is not a facet. HourlyTypes are the property types
-	// hired by the hour, filled by the Service; clients cannot set them.
+	// that can be hired by the hour and VenueIDs the listings whose lister
+	// switched hourly hire on: a venue is in both. The Service fills them;
+	// clients cannot set them.
 	Rental      string
 	HourlyTypes []string
+	VenueIDs    []uuid.UUID
 	// Features must ALL be present.
 	Features []string
 	Featured *bool

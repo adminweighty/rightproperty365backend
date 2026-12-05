@@ -88,6 +88,20 @@ func (s *MemoryStore) SettingsOf(_ context.Context, ids []uuid.UUID) (map[uuid.U
 	return out, nil
 }
 
+// EnabledListings implements Store.
+func (s *MemoryStore) EnabledListings(_ context.Context) ([]uuid.UUID, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []uuid.UUID{}
+	for id, v := range s.settings {
+		if v.Enabled {
+			out = append(out, id)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].String() < out[j].String() })
+	return out, nil
+}
+
 // PutSettings implements Store.
 func (s *MemoryStore) PutSettings(_ context.Context, v Settings) error {
 	s.mu.Lock()

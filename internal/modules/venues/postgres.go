@@ -116,6 +116,24 @@ func (s *PostgresStore) Settings(ctx context.Context, listingID uuid.UUID) (Sett
 	return readSettings(ctx, s.pool, listingID, false)
 }
 
+// EnabledListings implements Store.
+func (s *PostgresStore) EnabledListings(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := s.pool.Query(ctx, `SELECT listing_id FROM venue_settings WHERE enabled ORDER BY listing_id`)
+	if err != nil {
+		return nil, fmt.Errorf("list venue listings: %w", err)
+	}
+	defer rows.Close()
+	out := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
 // SettingsOf implements Store.
 func (s *PostgresStore) SettingsOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]Settings, error) {
 	out := map[uuid.UUID]Settings{}

@@ -1865,7 +1865,8 @@ paths:
           in: query
           description: |
             New in 0.68.0: `long` (rentals by the month or longer), `short` (short stays) or
-            `venue` (hourly-bookable venues), or `let` (long and short together: every rental
+            `venue` (venues: a property type that is hourly_bookable AND whose lister switched hourly
+            hire on, `hourly_booking.enabled`), or `let` (long and short together: every rental
             that is not a venue). Implies `deal=rent`; `400` on `rental` with
             `deal=sale` or an unknown value. A venue is never returned for `long` or `short`.
           schema: { type: string, enum: [long, short, venue, let] }
@@ -21154,7 +21155,7 @@ components:
         rental_kind:
           type: [string, "null"]
           enum: [long, short, venue, null]
-          description: "New in 0.68.0. Null for a sale. `short`: a short stay, priced per night. `venue`: a property type that is hourly_bookable. `long`: every other rental."
+          description: "New in 0.68.0. Null for a sale. `short`: a short stay, priced per night. `venue`: hired by the hour (the property type is hourly_bookable and `hourly_booking.enabled` is true). `long`: every other rental, including an office or studio let by the month."
       example:
         id: 0195c0de-0000-7000-8000-000000000001
         slug: four-bedroom-family-home-borrowdale

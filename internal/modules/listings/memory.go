@@ -314,7 +314,7 @@ func matches(r Record, q Query, skip string) bool {
 		}
 	}
 	// The kind of rental: not a facet, so never skipped.
-	if !q.rentalMatches(r.Category, r.PropertyType) {
+	if !q.rentalMatches(r.ID, r.Category, r.PropertyType) {
 		return false
 	}
 	// A stay: never skipped, so every facet is counted with it applied.
