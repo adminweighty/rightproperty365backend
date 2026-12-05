@@ -434,6 +434,8 @@ func where(q Query, now time.Time, skip string) *builder {
 		b.add(`(l.category = '`+CategoryShortStay+`' AND NOT (l.property_type = ANY(%s::text[])))`, hourlyTypes)
 	case RentalVenue:
 		b.add(`l.property_type = ANY(%s::text[])`, hourlyTypes)
+	case RentalLet:
+		b.add(`NOT (l.property_type = ANY(%s::text[]))`, hourlyTypes)
 	}
 	if q.HasPhotos {
 		b.conds = append(b.conds, `EXISTS (SELECT 1 FROM listing_photos lp WHERE lp.listing_id = l.id AND lp.approved_at IS NOT NULL)`)

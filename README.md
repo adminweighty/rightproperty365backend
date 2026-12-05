@@ -521,7 +521,7 @@ Contract for the clients: `contract-0.68-tradesmen-venues-rentals.md` (handover 
   `GET /v1/tradesmen/services` (catalogue with counts). A profile detail gains `tradesman`.
   Existing service providers with a trade were listed by the migration with that trade as their one service.
 - **Labels.** Directory kind `service-providers` is "Tradesmen"; `hosts` is "Hosts" (was "Hosts and Venues").
-- **Venues and rental kinds.** `GET /v1/listings?rental=long|short|venue` and `rental_kind` on every listing. A venue
+- **Venues and rental kinds.** `GET /v1/listings?rental=long|short|venue|let` (`let` = long and short together, never a venue) and `rental_kind` on every listing. A venue
   is a rental whose property type is `hourly_bookable`; it is never returned as `long` or `short`. The deal code and
   its label ("To rent") are unchanged: "Rentals & Short-Lets" is client wording.
 

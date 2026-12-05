@@ -156,6 +156,8 @@ func BuildSearchBody(q Query, now time.Time) J {
 		filter = append(filter, J{"term": J{"category": CategoryShortStay}}, J{"bool": J{"must_not": []any{J{"terms": J{"property_type": hourlyTypes}}}}})
 	case RentalVenue:
 		filter = append(filter, J{"terms": J{"property_type": hourlyTypes}})
+	case RentalLet:
+		filter = append(filter, J{"bool": J{"must_not": []any{J{"terms": J{"property_type": hourlyTypes}}}}})
 	}
 	if q.HasPhotos {
 		filter = append(filter, J{"term": J{"has_photos": true}})

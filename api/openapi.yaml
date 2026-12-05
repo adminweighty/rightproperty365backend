@@ -1865,9 +1865,10 @@ paths:
           in: query
           description: |
             New in 0.68.0: `long` (rentals by the month or longer), `short` (short stays) or
-            `venue` (hourly-bookable venues). Implies `deal=rent`; `400` on `rental` with
+            `venue` (hourly-bookable venues), or `let` (long and short together: every rental
+            that is not a venue). Implies `deal=rent`; `400` on `rental` with
             `deal=sale` or an unknown value. A venue is never returned for `long` or `short`.
-          schema: { type: string, enum: [long, short, venue] }
+          schema: { type: string, enum: [long, short, venue, let] }
         - name: category
           in: query
           description: |

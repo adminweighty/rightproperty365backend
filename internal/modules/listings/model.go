@@ -467,6 +467,9 @@ const (
 	RentalLong  = "long"
 	RentalShort = "short"
 	RentalVenue = "venue"
+	// RentalLet is a filter value only: long and short together, so every
+	// rental that is not a venue. No listing has it as its rental_kind.
+	RentalLet = "let"
 )
 
 // RentalKindOf says which kind of rental a listing is ("" for a sale).
@@ -488,7 +491,11 @@ func (q Query) rentalMatches(category, propertyType string) bool {
 	if q.Rental == "" {
 		return true
 	}
-	return RentalKindOf(DealRent, category, propertyType, func(t string) bool { return slices.Contains(q.HourlyTypes, t) }) == q.Rental
+	kind := RentalKindOf(DealRent, category, propertyType, func(t string) bool { return slices.Contains(q.HourlyTypes, t) })
+	if q.Rental == RentalLet {
+		return kind != RentalVenue
+	}
+	return kind == q.Rental
 }
 
 // HourlyBookingSummary is what a listing says about hourly booking.

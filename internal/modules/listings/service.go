@@ -66,8 +66,8 @@ func (s *Service) resolveRental(ctx context.Context, q *Query, fields map[string
 	if q.Rental == "" {
 		return nil
 	}
-	if q.Rental != RentalLong && q.Rental != RentalShort && q.Rental != RentalVenue {
-		fields["rental"] = "must be long, short or venue"
+	if q.Rental != RentalLong && q.Rental != RentalShort && q.Rental != RentalVenue && q.Rental != RentalLet {
+		fields["rental"] = "must be long, short, venue or let"
 		return nil
 	}
 	switch q.Deal {

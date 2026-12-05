@@ -525,6 +525,10 @@ func TestRentalKinds(t *testing.T) {
 			t.Fatalf("rental=%s with deal=rent: %v", kind, with)
 		}
 	}
+	// "let" is long and short together: every rental that is not a venue.
+	if let := kinds("&rental=let"); len(let) != 2 || let["long"] != all["long"] || let["short"] != all["short"] {
+		t.Fatalf("rental=let: %v of %v", let, all)
+	}
 	if sale := kinds("&deal=sale"); sale["null"] == 0 || len(sale) != 1 {
 		t.Fatalf("for sale: %v", sale)
 	}
