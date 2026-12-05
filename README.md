@@ -41,9 +41,10 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8080/v1/property-requests -
 ### Development sample data
 
 In development without a database the API seeds its in-memory stores with the data below (defined
-once in `internal/devseed`; the web app's sample data uses the same names): 28 organisations, 47
-accounts, 24 listings and 34 directory profiles (the web's 29, three solicitors, and the United
-Kingdom's agency and host). Listing IDs are
+once in `internal/devseed`; the web app's sample data uses the same names): 33 organisations, 53
+accounts, 24 listings and 39 directory profiles (the web's 29, three solicitors, the United
+Kingdom's agency and host, and the five sample service businesses of the Tradesmen directory,
+`internal/devseed/tradesmen.go`; see "Tradesmen directory" in `docs/sample-accounts.md`). Listing IDs are
 `0195c0de-0000-7000-8000-000000000001` … `…000000000018`: the web's 18 **PUBLISHED** listings in
 market ZW, each with an organisation **and** a named assigned agent, or a direct seller. Listing
 `…000000000099` is **EXPIRED** (requests get `410`). Two more are not public: the sample `DRAFT` and `PENDING_REVIEW` listings of "Listing management" (`…00000000e101`, `…00000000e102`).

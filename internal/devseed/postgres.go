@@ -252,18 +252,12 @@ func SeedPostgres(ctx context.Context, pool *pgxpool.Pool, files storage.Storage
 			}
 			return fmt.Errorf("seed profile %s/%s: %w", p.Kind, p.Slug, err)
 		}
-		// A sample service provider is listed in the Tradesmen directory
-		// with its trade (migration 0069). A listing somebody changed since
-		// is left as it is.
-		if p.Kind == directory.KindServiceProviders && trade != nil {
-			if _, err := tx.Exec(ctx, `
-				WITH added AS (INSERT INTO tradesman_listings (profile_id, status, created_at, updated_at) VALUES ($1, 'LISTED', $3, $3)
-				               ON CONFLICT (profile_id) DO NOTHING RETURNING profile_id)
-				INSERT INTO tradesman_listing_services (profile_id, service_code) SELECT profile_id, $2 FROM added`,
-				p.ID, trade, p.UpdatedAt); err != nil {
-				return fmt.Errorf("seed tradesman listing %s: %w", p.Slug, err)
-			}
-		}
+	}
+
+	// The sample Tradesmen directory (needs migration 0069): the service
+	// businesses of the people with no profile, and who offers what.
+	if err := seedPostgresTradesmen(ctx, tx, now); err != nil {
+		return err
 	}
 
 	// The images the sample profiles' logos point to.

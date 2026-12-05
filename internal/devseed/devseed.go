@@ -89,7 +89,7 @@ var (
 // service providers).
 func Organisations() []*Organisation {
 	agencies := []*Organisation{SampleEstates, SecondStreetRealty, SampleCommercial, SampleLandAgents, SampleRealty, SampleHomesBulawayo, SampleHomesLondon}
-	return append(agencies, businessOrganisations()...)
+	return append(append(agencies, businessOrganisations()...), tradesmanOrganisations()...)
 }
 
 // Emails of the sample accounts added with the 18-listing data set. The
@@ -130,7 +130,7 @@ var (
 
 // Accounts returns every sample account. All are email-verified.
 func Accounts() []Account {
-	accounts := append(append(append(peopleAccounts(), backendPeople()...), businessAccounts()...), roleAccounts()...)
+	accounts := append(append(append(append(peopleAccounts(), backendPeople()...), businessAccounts()...), roleAccounts()...), tradesmanAccounts()...)
 	for i := range accounts {
 		if accounts[i].Profiles == nil {
 			accounts[i].Profiles = profilesOf(accounts[i].ID, accounts[i].Organisation, accounts[i].MembershipRole)

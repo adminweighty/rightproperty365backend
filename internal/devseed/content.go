@@ -1,7 +1,6 @@
 package devseed
 
 import (
-	"context"
 	"time"
 
 	"github.com/google/uuid"
@@ -217,10 +216,7 @@ func SeedMemoryContent(ls *listings.MemoryStore, ds *directory.MemoryStore, now 
 	}
 	for _, r := range ProfileRecords(now) {
 		ds.Put(r)
-		// A sample service provider is listed in the Tradesmen directory
-		// with its trade, as migration 0069 lists the existing ones.
-		if r.Kind == directory.KindServiceProviders && r.TradeCode != "" {
-			_ = ds.SaveTradesmanListing(context.Background(), r.ID, true, []string{r.TradeCode}, uuid.Nil, now)
-		}
 	}
+	// The sample Tradesmen directory (tradesmen.go).
+	seedMemoryTradesmen(ds, now)
 }

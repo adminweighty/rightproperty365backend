@@ -727,7 +727,8 @@ func TestEverySampleProfileAcceptsAnEnquiry(t *testing.T) {
 	}
 	// Each business owner sees exactly their own profile's enquiry.
 	for _, a := range devseed.Accounts() {
-		if a.Organisation == nil || len(a.Profiles) != 1 || strings.HasPrefix(a.Profiles[0], "agen") {
+		// The sample service businesses (devseed.TradesmanBusinesses) are not in devseed.Profiles and were sent nothing.
+		if a.Organisation == nil || len(a.Profiles) != 1 || strings.HasPrefix(a.Profiles[0], "agen") || strings.HasPrefix(a.Email, "tradesman.") {
 			continue
 		}
 		if got := e.enquiryInbox(a.Email); !sameStrings(got, a.Profiles) {

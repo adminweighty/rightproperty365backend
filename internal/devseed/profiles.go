@@ -195,4 +195,5 @@ func SeedMemoryProfiles(store *businessenquiries.MemoryStore) {
 			AgentUserID: p.AgentUserID, AgentEligible: p.AgentUserID != nil,
 		})
 	}
+	seedMemoryTradesmanProfiles(store)
 }

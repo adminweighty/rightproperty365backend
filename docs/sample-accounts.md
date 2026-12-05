@@ -72,6 +72,44 @@ Every other business profile has an owner too, at `<profile slug>@example.test` 
 `sample-electricians@example.test`, `sample-conveyancing-attorneys@example.test`,
 `sample-stays-edinburgh@example.test`): see the README table.
 
+## Tradesmen directory (API 0.68.0)
+
+The seed fills the Tradesmen directory (`internal/devseed/tradesmen.go`): every seeded category has
+at least two providers, and several providers span categories. Running the seed again puts every
+listing below back to this selection. Nothing here is written by a migration or in production.
+
+**Listed** (one account of every eligible role; the listing uses the profile named):
+
+| Email | Role | Listed profile | Categories (services) |
+| --- | --- | --- | --- |
+| `sample-developments@example.test` | `DEVELOPER` | `developers/sample-developments` | Building and Construction (builders, roofing, paving); Architects and Surveyors (architects, structural engineers) |
+| `sample-property-management@example.test` | `PROPERTY_MANAGER` | `property-managers/sample-property-management` | Property Maintenance (handyman, pest control, pool maintenance); Landscaping and Gardening (garden maintenance); Cleaning (domestic cleaning) |
+| `sample-falls-stays@example.test` | `HOST` | `hosts/sample-falls-stays` | Cleaning (domestic, carpet); Landscaping and Gardening (garden maintenance) |
+| `sample-law-chambers@example.test` | `SOLICITOR` | `solicitors/sample-law-chambers` | Legal and Professional (legal and conveyancing) |
+| `realty.agent@example.test` | `AGENCY_OWNER` | `agencies/sample-realty` | Architects and Surveyors (valuations, land surveyors); Property Maintenance (removals); Cleaning (office cleaning) |
+| `tradesman.agency.admin@example.test` | `AGENCY_ADMIN`; `MANAGER` at Sample Realty | `agencies/sample-realty` (the same listing as its owner) | as above |
+| `agent@example.test` | `AGENT` | `agents/tendai-ncube` | Architects and Surveyors (valuations); Interior Design (interior designers, curtains and blinds) |
+| `tradesman.sales.agent@example.test` | `SALES_AGENT`; owner of Sample Home Staging | `service-providers/sample-home-staging` | Interior Design (interior designers, kitchen fitting, flooring); Building and Construction (painting) |
+| `tradesman.lettings.agent@example.test` | `LETTINGS_AGENT`; owner of Sample Cleaners | `service-providers/sample-cleaners` | Cleaning (domestic, office, carpet, waste removal); Property Maintenance (pest control) |
+| `tradesman.agency.staff@example.test` | `AGENCY_STAFF`; owner of Sample Security | `service-providers/sample-security` | Security (alarm systems, CCTV, security guards, gates and automation) |
+| `tradesman.landlord@example.test` | `LANDLORD`; owner of Sample Gardens | `service-providers/sample-gardens` | Landscaping and Gardening (landscaping, garden maintenance, tree felling, irrigation) |
+| `tradesman.seller@example.test` | `PRIVATE_SELLER`; owner of Sample Builders | `service-providers/sample-builders` | Building and Construction (builders, roofing, tiling, carpentry, painting) |
+| the ten `SERVICE_PROVIDER` owners (`sample-plumbers@`, `sample-rapid-plumbing@`, `sample-electricians@`, `sample-sparks@`, `sample-solar-installers@`, `sample-sun-power@`, `sample-borehole-drillers@`, `sample-conveyancers@`, `sample-valuers@`, `sample-movers@`) | `SERVICE_PROVIDER` | their own profile | their trade first, plus related services: plumbers add geysers and drain cleaning (Rapid Plumbing also handyman); electricians add generators and air conditioning; Sparks adds alarms, CCTV and electric fencing; the solar installers add generators (and electrical); the borehole drillers add irrigation and plumbing; the valuers add quantity and land surveyors; the movers add waste removal and handyman; the conveyancers offer conveyancing only |
+
+The five `tradesman.*` business owners and the second Sample Realty manager exist only for this
+directory, so that the earlier accounts of those roles keep showing what they always showed.
+
+**Deliberately NOT listed** (eligible; for trying "List my services" from nothing):
+
+| Email | What opting in does |
+| --- | --- |
+| `estates.agent2@example.test` (`AGENT`) | Reuses the agent profile `agents/chipo-dube`. The seed removes a listing left on it |
+| `estates.owner@example.test` (`AGENCY_OWNER`), `agency.admin@example.test` (`AGENCY_ADMIN`) | Reuse `agencies/sample-estates` (both edit the same listing). The seed removes a listing left on it |
+| `landlord@example.test`, `seller@example.test`, `sales.agent@example.test`, `lettings.agent@example.test`, `agency.staff@example.test`, `agent-b@example.test` | No profile: opting in asks for the business details and creates a service business. The seed does not remove a business made this way |
+
+**Refused**: `consumer@example.test` and `tenant@example.test` (seekers) have no services and get
+`403 TRADESMEN_NOT_ELIGIBLE`.
+
 ## Awaiting verification
 
 | Email | Role(s) | What to look at when signed in |

@@ -49,11 +49,14 @@ func TestSampleDataMapping(t *testing.T) {
 		"admin.finance@example.test":   {"Fiona Finance", "", "", "", nil},
 		"admin.content@example.test":   {"Connor Content", "", "", "", nil},
 		"admin.mfa@example.test":       {"Avery MFA", "", "", "", nil},
+		// The second manager of Sample Realty, whose agency is in the Tradesmen directory (tradesmen.go).
+		"tradesman.agency.admin@example.test": {"Rumbi Realty", "Sample Realty", "MANAGER", "AGENCY_ADMIN", nil},
 	}
 
 	accounts := Accounts()
-	if len(accounts) != len(want)+len(allBusinesses()) {
-		t.Fatalf("%d accounts, want %d people + %d business owners", len(accounts), len(want), len(allBusinesses()))
+	// The owners of the sample service businesses are covered by TestTradesmanSamples.
+	if len(accounts) != len(want)+len(allBusinesses())+len(TradesmanBusinesses()) {
+		t.Fatalf("%d accounts, want %d people + %d business owners + %d service business owners", len(accounts), len(want), len(allBusinesses()), len(TradesmanBusinesses()))
 	}
 	ids := map[string]bool{}
 	for _, a := range accounts {

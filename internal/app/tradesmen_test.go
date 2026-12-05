@@ -48,6 +48,16 @@ type tradesmanPageBody struct {
 	Total int `json:"total"`
 }
 
+// offered returns the services shown for one profile of the page.
+func (p tradesmanPageBody) offered(kind, slug string) string {
+	for _, it := range p.Items {
+		if it.Kind == kind && it.Slug == slug {
+			return codesOf(it.OfferedServices)
+		}
+	}
+	return ""
+}
+
 func (p tradesmanPageBody) has(kind, slug string) bool {
 	for _, it := range p.Items {
 		if it.Kind == kind && it.Slug == slug {
@@ -103,7 +113,7 @@ func TestTradesmenEligibility(t *testing.T) {
 	}
 	wantError(t, e.put("/v1/me/tradesman-listing", obj{"services": []string{"plumbing"}, "business": landlordBusiness}, pending),
 		http.StatusForbidden, "TRADESMEN_NOT_ELIGIBLE")
-	if e.tradesmen("&q=Handyman").Total != 0 {
+	if e.tradesmen("&q=Lloyd").Total != 0 {
 		t.Fatal("a refused opt-in listed somebody")
 	}
 	wantStatus(t, e.get("/v1/me/tradesman-listing"), http.StatusUnauthorized)
@@ -308,7 +318,7 @@ func TestTradesmenVisibilityFollowsTheCatalogue(t *testing.T) {
 		}
 		return -1, -1
 	}
-	if c, s := count("security-services", "cctv"); c != 1 || s != 1 {
+	if c, s := count("security-services", "cctv"); c != 3 || s != 3 { // the landlord and the two sample businesses that fit cameras
 		t.Fatalf("counts = %d, %d", c, s)
 	}
 
@@ -318,7 +328,7 @@ func TestTradesmenVisibilityFollowsTheCatalogue(t *testing.T) {
 	}
 	wantError(t, e.get("/v1/tradesmen?service=cctv"), http.StatusBadRequest, "VALIDATION_FAILED")
 	page := e.tradesmen("&category=security-services")
-	if !page.has("service-providers", slug) || codesOf(page.Items[0].OfferedServices) != "alarm-systems" {
+	if page.offered("service-providers", slug) != "alarm-systems" {
 		t.Fatalf("still listed by its other service, without the inactive one: %+v", page)
 	}
 	mine := e.myTradesman(landlord)
@@ -351,7 +361,7 @@ func TestTradesmenVisibilityFollowsTheCatalogue(t *testing.T) {
 	// Back again: nothing was lost.
 	wantStatus(t, e.post("/v1/admin/reference/service_categories/security-services/reactivate", nil, admin), http.StatusOK)
 	wantStatus(t, e.post("/v1/admin/reference/service_trades/cctv/reactivate", nil, admin), http.StatusOK)
-	if c, s := count("security-services", "cctv"); c != 1 || s != 1 {
+	if c, s := count("security-services", "cctv"); c != 3 || s != 3 { // the landlord and the two sample businesses that fit cameras
 		t.Fatalf("after reactivating: %d, %d", c, s)
 	}
 	if !e.tradesmen("&service=cctv").has("service-providers", slug) {
@@ -437,9 +447,15 @@ func TestTradesmenExistingProvidersAreListed(t *testing.T) {
 	if providers.Kind.Label != "Tradesmen" || providers.Kind.SingularLabel != "Tradesman" || len(providers.Items) == 0 {
 		t.Fatalf("service providers: %+v", providers.Kind)
 	}
+	// Every service provider, and the sample businesses of other kinds that
+	// opted in (devseed.TradesmanSamples).
 	all := e.tradesmen("")
-	if all.Total != len(providers.Items) {
-		t.Fatalf("%d tradesmen, %d service providers", all.Total, len(providers.Items))
+	listed := map[string]bool{}
+	for _, s := range devseed.TradesmanSamples() {
+		listed[s.Profile] = true
+	}
+	if all.Total != len(listed) || all.Total <= len(providers.Items) {
+		t.Fatalf("%d tradesmen, %d sample listings, %d service providers", all.Total, len(listed), len(providers.Items))
 	}
 	for _, p := range providers.Items {
 		if p.Trade == nil {

@@ -104,8 +104,11 @@ func TestEveryPublicListingHasAVerifiedAdvertiser(t *testing.T) {
 			organisations[p.Organisation.ID] = true
 		}
 	}
+	for _, b := range devseed.TradesmanBusinesses() {
+		organisations[b.OrganisationID] = true
+	}
 	if s.PublicListings != page.Total || s.ListingsFromVerifiedAdvertisers != s.PublicListings || s.ListingsReviewed != page.Total-1 ||
-		s.VerifiedAdvertisers.Organisations != len(organisations) || s.VerifiedAdvertisers.DirectOwners != 2 || // the seller and the landlord
+		s.VerifiedAdvertisers.Organisations != len(organisations) || s.VerifiedAdvertisers.DirectOwners != 4 || // the seller and the landlord, and the two who list services
 		s.GeneratedAt.IsZero() {
 		t.Fatalf("summary = %+v (want %d listings, %d organisations)", s, page.Total, len(organisations))
 	}

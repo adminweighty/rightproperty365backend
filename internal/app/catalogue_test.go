@@ -502,7 +502,7 @@ func TestDirectory(t *testing.T) {
 		for _, k := range kinds {
 			got = append(got, fmt.Sprintf("%s=%d", k.Code, k.Count))
 		}
-		if strings.Join(got, ",") != "agencies=6,agents=7,property-managers=2,developers=3,solicitors=3,hosts=3,service-providers=10" {
+		if strings.Join(got, ",") != "agencies=6,agents=7,property-managers=2,developers=3,solicitors=3,hosts=3,service-providers=15" {
 			t.Fatalf("kinds = %v", got)
 		}
 		if kinds[0].Label != "Real Estate Agencies" || kinds[1].Label != "Independent Agents" || kinds[1].SingularLabel != "Independent Agent" || kinds[4].Label != "Solicitors" || kinds[4].SingularLabel != "Solicitor" || kinds[0].SingularLabel != "Real Estate Agency" ||
@@ -543,7 +543,7 @@ func TestDirectory(t *testing.T) {
 			}
 		}
 		paged := decode[directoryPage](t, e.get("/v1/directory/service-providers?page_size=4&page=3"))
-		if paged.Total != 10 || paged.TotalPages != 3 || len(paged.Items) != 2 {
+		if paged.Total != 15 || paged.TotalPages != 4 || len(paged.Items) != 4 {
 			t.Fatalf("paging: %+v", paged.Total)
 		}
 		sp := decode[directoryPage](t, e.get("/v1/directory/service-providers?trade=solar-power")).Items
@@ -649,7 +649,7 @@ func TestSitemap(t *testing.T) {
 	rec := e.get("/v1/sitemap")
 	wantStatus(t, rec, http.StatusOK)
 	s := decode[directory.Sitemap](t, rec)
-	if len(s.Listings) != 25 || len(s.Profiles) != 34 {
+	if len(s.Listings) != 25 || len(s.Profiles) != 39 {
 		t.Fatalf("sitemap: %d listings, %d profiles", len(s.Listings), len(s.Profiles))
 	}
 	for _, l := range s.Listings {
