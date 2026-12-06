@@ -18,6 +18,7 @@ package adminaudit
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -68,6 +69,10 @@ const (
 	ActionAdminMFARemoved             = "ADMIN_MFA_REMOVED"
 	ActionAdminMFAReset               = "ADMIN_MFA_RESET"
 	ActionAdminMFAChallengeLocked     = "ADMIN_MFA_CHALLENGE_LOCKED"
+	// ActionListingAssisted is one change an administrator made to an
+	// account's listings on its behalf (API 0.69.0): the target is the
+	// account, and the state after names the operation and the listing.
+	ActionListingAssisted = "LISTING_ASSISTED"
 )
 
 // Target types.
@@ -223,8 +228,25 @@ type Log interface {
 	List(ctx context.Context, f Filter) ([]Event, int, error)
 }
 
+// Recorder writes one event on its own, outside any other change. Record is
+// for an action that has already happened through another module's routes
+// (an administrator assisting an account, API 0.69.0); everything else
+// writes its event with Insert in the same transaction as the change.
+type Recorder interface {
+	Record(ctx context.Context, e Event) error
+}
+
 // PostgresLog reads admin_audit_events.
 type PostgresLog struct{ Q Querier }
+
+// Record implements Recorder when Q can also execute (a pool can).
+func (l PostgresLog) Record(ctx context.Context, e Event) error {
+	x, ok := l.Q.(Execer)
+	if !ok {
+		return errors.New("admin audit: the log cannot write")
+	}
+	return Insert(ctx, x, e)
+}
 
 // List implements Log.
 func (l PostgresLog) List(ctx context.Context, f Filter) ([]Event, int, error) {
@@ -236,6 +258,12 @@ func (l PostgresLog) List(ctx context.Context, f Filter) ([]Event, int, error) {
 type MemoryLog struct {
 	mu     sync.Mutex
 	events []Event
+}
+
+// Record implements Recorder.
+func (l *MemoryLog) Record(_ context.Context, e Event) error {
+	l.Append(e)
+	return nil
 }
 
 // Append adds an event.

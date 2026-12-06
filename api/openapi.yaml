@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: RightProperty365 API
-  version: 0.68.0
+  version: 0.69.0
   summary: Global property marketplace API (every country; Zimbabwe and the United Kingdom first).
   description: |
     Versioned REST API for RightProperty365.
@@ -15,6 +15,22 @@ info:
       returned as `trace_id` in error bodies.
     - Timestamps are RFC 3339 in UTC.
     - Request bodies must be `application/json`, at most 64 KB, and must not contain unknown fields.
+
+    Listings managed for an account by an administrator (new in 0.69.0)
+    - A `SUPER_ADMIN`, `PLATFORM_ADMIN` or `FINANCE_ADMIN` may upload and manage listings for an
+      advertiser who needs help. `GET /v1/admin/assisted-accounts` finds the account and
+      `GET /v1/admin/assisted/{userId}` says who it may list for.
+    - Every operation of `/v1/me/listings` exists with the same request and response under
+      `/v1/admin/assisted/{userId}/listings`, and every operation of `/v1/media/upload-intents`
+      under `/v1/admin/assisted/{userId}/upload-intents`. The request runs **as the account**:
+      the account's memberships and roles decide what is allowed, its quota applies, the listing
+      belongs to the account, and it goes through the same review before it is public.
+    - Errors of the prefix: 404 `ASSISTED_ACCOUNT_NOT_FOUND`, 403 `ASSISTED_ACCOUNT_IS_ADMIN`,
+      409 `ASSISTED_ACCOUNT_NOT_ACTIVE`, 409 `ASSISTED_ACCOUNT_CANNOT_LIST`; then the errors of
+      the mirrored operation.
+    - Every change that succeeds is written to the administrators' audit trail as
+      `LISTING_ASSISTED` (target `USER` = the account; `after.operation` such as
+      `POST /listings/{id}/submit`, `after.listing_id`).
 
     Contacting a business or an agent
     - Directory profiles (agencies, agents, developers, property managers, hosts, service
@@ -14693,6 +14709,74 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorEnvelope" }
 
+  /v1/admin/assisted-accounts:
+    get:
+      tags: [admin]
+      operationId: adminListAssistedAccounts
+      summary: Accounts whose listings can be managed for them (SUPER_ADMIN, PLATFORM_ADMIN, FINANCE_ADMIN; new in 0.69.0)
+      description: |
+        ACTIVE accounts, newest first; `q` matches the name or email address. Each says whether
+        listings can be managed for it (`can_list`) and, when not, why (`reason`).
+      security:
+        - cookieSession: []
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, page_size, total]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/AssistedAccount" } }
+                  page: { type: integer }
+                  page_size: { type: integer }
+                  total: { type: integer }
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/admin/assisted/{userId}:
+    get:
+      tags: [admin]
+      operationId: adminGetAssistedAccount
+      summary: Who an account may list for (SUPER_ADMIN, PLATFORM_ADMIN, FINANCE_ADMIN; new in 0.69.0)
+      description: |
+        Answers 200 also for an account listings cannot be managed for (`can_list` false with a
+        `reason`). The listing operations are under `/v1/admin/assisted/{userId}/listings` and
+        mirror `/v1/me/listings`; photo upload intents are under
+        `/v1/admin/assisted/{userId}/upload-intents` and mirror `/v1/media/upload-intents`.
+      security:
+        - cookieSession: []
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: The account.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [account]
+                properties:
+                  account: { $ref: "#/components/schemas/AssistedAccount" }
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: "`ASSISTED_ACCOUNT_NOT_FOUND`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
   /v1/admin/users:
     get:
       tags: [admin]
@@ -20146,6 +20230,35 @@ components:
           oneOf:
             - $ref: "#/components/schemas/TaxRule"
             - type: "null"
+    AssistedAccount:
+      type: object
+      description: An account an administrator may manage listings for (new in 0.69.0).
+      required: [id, name, email, can_list, reason, direct_owner, organisations]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: string }
+        can_list: { type: boolean }
+        reason:
+          type: [string, "null"]
+          description: Why listings cannot be managed for the account; null when they can.
+        direct_owner:
+          type: boolean
+          description: "An approved landlord or seller: create with `as_direct_owner: true` or no `organisation_id`, exactly as the account would."
+        organisations:
+          type: array
+          description: The organisations the account may manage listings for (the `organisation_id` of a new listing).
+          items:
+            type: object
+            required: [id, name, kind, market_code, role, role_label]
+            properties:
+              id: { type: string, format: uuid }
+              name: { type: string }
+              kind: { type: string }
+              market_code: { type: string }
+              role: { type: string }
+              role_label: { type: string }
+
     ErrorEnvelope:
       type: object
       required: [error, trace_id]

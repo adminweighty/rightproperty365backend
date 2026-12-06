@@ -106,6 +106,10 @@ func (mg *Manager) audit(ctx context.Context, event string, p *auth.Principal, i
 	}
 	base := []slog.Attr{slog.Bool("audit", true), slog.String("event", event), slog.String("trace_id", logging.RequestID(ctx)),
 		slog.String("listing_id", id.String()), slog.String("actor_user_id", p.UserID.String())}
+	if p.AssistedBy != nil {
+		// An administrator made the change for the account (API 0.69.0).
+		base = append(base, slog.String("assisted_by_user_id", p.AssistedBy.UserID.String()))
+	}
 	mg.logger.LogAttrs(ctx, slog.LevelInfo, "audit", append(base, attrs...)...)
 }
 

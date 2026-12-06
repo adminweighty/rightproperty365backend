@@ -872,6 +872,23 @@ func (s *Service) ResolveSession(ctx context.Context, token string) (*auth.Princ
 	}, nil
 }
 
+// PrincipalForUser returns the Principal an account would have when signed
+// in (its memberships and roles, no session) and the account's status. It is
+// for an administrator acting for the account (API 0.69.0); ErrNotFound when
+// there is no such account.
+func (s *Service) PrincipalForUser(ctx context.Context, id uuid.UUID) (*auth.Principal, string, error) {
+	user, err := s.store.UserByID(ctx, id)
+	if err != nil {
+		return nil, "", err
+	}
+	return &auth.Principal{
+		UserID: user.ID, Name: user.Name, Email: user.Email,
+		PlatformRoles: user.PlatformRoles, Memberships: user.Memberships,
+		AccountRoles: principalAccountRoles(user.AccountRoles),
+		SessionScope: auth.ScopeCustomer,
+	}, user.Status, nil
+}
+
 func principalAccountRoles(roles []AccountRole) []auth.AccountRole {
 	out := make([]auth.AccountRole, 0, len(roles))
 	for _, r := range roles {

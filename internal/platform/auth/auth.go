@@ -168,6 +168,18 @@ type Principal struct {
 	// /v1/admin route outside /v1/admin/auth answers 403
 	// MFA_ENROLMENT_REQUIRED (RefuseMFAEnrolmentOnly).
 	MFAEnrolmentOnly bool
+
+	// AssistedBy is set when an administrator acts for this account through
+	// /v1/admin/assisted/{userId} (API 0.69.0): the Principal is then the
+	// account's own (its memberships and roles decide what may be done) and
+	// AssistedBy names the administrator who is really making the request.
+	AssistedBy *Assistant
+}
+
+// Assistant is the administrator acting for an account.
+type Assistant struct {
+	UserID uuid.UUID
+	Name   string
 }
 
 // HasMembership reports whether the principal holds at least one membership

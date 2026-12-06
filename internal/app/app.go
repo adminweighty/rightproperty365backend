@@ -19,6 +19,7 @@ import (
 	"rightproperty365.com/backend/internal/modules/analytics"
 	"rightproperty365.com/backend/internal/modules/applications"
 	"rightproperty365.com/backend/internal/modules/appointments"
+	"rightproperty365.com/backend/internal/modules/assist"
 	"rightproperty365.com/backend/internal/modules/availability"
 	"rightproperty365.com/backend/internal/modules/branches"
 	"rightproperty365.com/backend/internal/modules/businessenquiries"
@@ -222,7 +223,7 @@ var (
 	uploadPath = regexp.MustCompile(`^/v1/me/onboarding/[^/]+/documents$`)
 	logoPath   = regexp.MustCompile(`^/v1/me/profiles/[^/]+/[^/]+/logo$`)
 	// photoPath is POST /v1/me/listings/{id}/photos: a listing photo upload.
-	photoPath = regexp.MustCompile(`^/v1/me/listings/[^/]+/photos$`)
+	photoPath = regexp.MustCompile(`^/v1/(me|admin/assisted/[^/]+)/listings/[^/]+/photos$`)
 	// agreementDocumentPath is PUT /v1/me/agreements/{id}/document and
 	// verifyPath POST /v1/verify: a PDF of up to 20 MB.
 	agreementDocumentPath = regexp.MustCompile(`^/v1/me/agreements/[^/]+/document$`)
@@ -851,8 +852,30 @@ func NewRouter(d Deps) (http.Handler, error) {
 		CheckoutGuard: func(ctx context.Context, id uuid.UUID) error { return invoicesSvc.CheckoutGuard(ctx, id) }})
 	paymentsH := payments.NewHandler(paymentsSvc, logger)
 	subscriptionsH := subscriptions.NewHandler(subscriptionsSvc, logger)
-	accountsH := accounts.NewHandler(accounts.NewService(accounts.Deps{Store: d.Accounts, Audit: d.AdminAudit, Mailer: accountMailer,
-		Subscriptions: AccountSubscriptions(d.Subscriptions, d.Now), Logger: logger, Now: d.Now}), logger, secure)
+	accountsSvc := accounts.NewService(accounts.Deps{Store: d.Accounts, Audit: d.AdminAudit, Mailer: accountMailer,
+		Subscriptions: AccountSubscriptions(d.Subscriptions, d.Now), Logger: logger, Now: d.Now})
+	accountsH := accounts.NewHandler(accountsSvc, logger, secure)
+	// An administrator managing an account's listings for it (API 0.69.0).
+	assistAudit, _ := d.AdminAudit.(adminaudit.Recorder)
+	assistH := assist.NewHandler(
+		func(ctx context.Context, id uuid.UUID) (*auth.Principal, string, error) {
+			p, status, err := identitySvc.PrincipalForUser(ctx, id)
+			if errors.Is(err, identity.ErrNotFound) {
+				return nil, "", assist.ErrNotFound
+			}
+			return p, status, err
+		},
+		func(ctx context.Context, q string, limit, offset int) ([]assist.Account, int, error) {
+			rows, total, err := accountsSvc.List(ctx, accounts.Filter{Q: q, Status: accounts.StatusActive, Limit: limit, Offset: offset})
+			if err != nil {
+				return nil, 0, err
+			}
+			out := make([]assist.Account, 0, len(rows))
+			for _, x := range rows {
+				out = append(out, assist.Account{ID: x.ID, Name: x.Name, Email: x.Email, AccountRoles: x.AccountRoles, PlatformRoles: x.PlatformRoles})
+			}
+			return out, total, nil
+		}, assistAudit, logger, d.Now)
 	// Legal documents, tax rules and translations (API 0.43.0).
 	legalStore, legalAcceptances, taxStore := legalStores(d)
 	legalSvc := legal.NewService(legal.Deps{Store: legalStore, Acceptances: legalAcceptances,
@@ -1211,17 +1234,22 @@ func NewRouter(d Deps) (http.Handler, error) {
 		// a listing that is not theirs.
 		// Upload intents (API 0.60.0): authorise one upload, PUT it straight to
 		// private storage (or through here with local storage), complete it.
+		// uploadIntentRoutes and listingRoutes are mounted twice: for the
+		// signed-in caller here, and under /admin/assisted/{userId} for an
+		// administrator acting for an account (API 0.69.0).
+		var uploadIntentRoutes func(r chi.Router)
 		if uploadsSvc != nil {
 			uploadsH := uploads.NewHandler(uploadsSvc, logger)
-			r.Route("/media/upload-intents", func(r chi.Router) {
+			uploadIntentRoutes = func(r chi.Router) {
 				r.Use(auth.RequireAuth, httpx.PrivateNoStore)
 				r.With(uploadLimiter.Middleware).Post("/", uploadsH.Create)
 				r.Get("/{intentId}", uploadsH.Get)
 				r.With(uploadLimiter.Middleware).Put("/{intentId}/content", uploadsH.Content)
 				r.With(uploadLimiter.Middleware).Post("/{intentId}/complete", uploadsH.Complete)
-			})
+			}
+			r.Route("/media/upload-intents", uploadIntentRoutes)
 		}
-		r.Route("/me/listings", func(r chi.Router) {
+		listingRoutes := func(r chi.Router) {
 			r.Use(auth.RequireAuth)
 			r.Get("/", availabilityH.MyListings)
 			r.With(listingLimiter.Middleware).Post("/", manageH.Create)
@@ -1251,7 +1279,8 @@ func NewRouter(d Deps) (http.Handler, error) {
 			// 400 for a property type that is not hourly_bookable).
 			r.Get("/{id}/hourly", venuesH.GetSettings)
 			r.With(venueLimiter.Middleware).Put("/{id}/hourly", venuesH.PutSettings)
-		})
+		}
+		r.Route("/me/listings", listingRoutes)
 
 		// A tenant's own tenancies (FR-047): matched by their verified email
 		// to a tenant contact of the tenancy's book; anybody else's is 404.
@@ -1582,6 +1611,25 @@ func NewRouter(d Deps) (http.Handler, error) {
 			// The counts an administrator starts from. Every platform role
 			// may ask; the handler returns only the sections its role covers.
 			r.With(auth.RequirePlatformRole(auth.AllPlatformRoles()...)).Get("/overview", dashboardH.Overview)
+
+			// Listings managed for an account that needs help (API 0.69.0):
+			// SUPER_ADMIN, PLATFORM_ADMIN and FINANCE_ADMIN. Under
+			// /assisted/{userId} the request runs as the account, through the
+			// account's own listing routes, and every change is audited.
+			r.Group(func(r chi.Router) {
+				r.Use(auth.RequirePlatformRole(assist.Roles()...), httpx.PrivateNoStore)
+				r.Get("/assisted-accounts", assistH.Accounts)
+				r.Route("/assisted/{userId}", func(r chi.Router) {
+					r.Get("/", assistH.Account)
+					r.Group(func(r chi.Router) {
+						r.Use(assistH.As)
+						r.Route("/listings", listingRoutes)
+						if uploadIntentRoutes != nil {
+							r.Route("/upload-intents", uploadIntentRoutes)
+						}
+					})
+				})
+			})
 
 			// Accounts: SUPER_ADMIN, PLATFORM_ADMIN and SUPPORT read them;
 			// SUPER_ADMIN and PLATFORM_ADMIN suspend, reactivate and delete
