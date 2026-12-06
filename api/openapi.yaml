@@ -15104,7 +15104,7 @@ paths:
                   feature_codes:
                     type: array
                     items: { type: string, enum: [MAX_ACTIVE_LISTINGS, MAX_FEATURED_LISTINGS, MAX_TEAM_MEMBERS] }
-                  professional_roles:
+                  professional_roles: # every role a plan may be offered to (the seekers too since 0.70.0)
                     type: array
                     items: { type: string }
         "401":

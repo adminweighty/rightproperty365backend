@@ -487,7 +487,7 @@ func (h *Handler) AdminPlans(w http.ResponseWriter, r *http.Request) {
 		Plans             []PlanView `json:"plans"`
 		FeatureCodes      []string   `json:"feature_codes"`
 		ProfessionalRoles []string   `json:"professional_roles"`
-	}{Plans: []PlanView{}, FeatureCodes: FeatureCodes(), ProfessionalRoles: ProfessionalRoles()}
+	}{Plans: []PlanView{}, FeatureCodes: FeatureCodes(), ProfessionalRoles: PlanRoles()}
 	for _, plan := range plans {
 		out.Plans = append(out.Plans, PlanViewOf(plan))
 	}
