@@ -379,7 +379,7 @@ func TestSubscriptionPlansAdmin(t *testing.T) {
 		"features": []obj{{"code": "MAX_ACTIVE_LISTINGS", "limit": 3}}, "benefits": []string{"Three short stays"},
 		"prices": []obj{{"currency_code": "USD", "period": "QUARTERLY", "amount": "15"}, {"currency_code": "GBP", "period": "YEARLY", "amount": "40.5"}}}
 	wantError(t, e.post("/v1/admin/subscription-plans", plan, e.asAdmin(devseed.ContentAdminEmail)), http.StatusForbidden, "FORBIDDEN")
-	bad := obj{"name": "Bad", "subscriber_kind": "INDIVIDUAL", "eligible_roles": []string{"CONSUMER"}, "prices": []obj{{"currency_code": "usd", "period": "MONTHLY", "amount": "-1"}}}
+	bad := obj{"name": "Bad", "subscriber_kind": "INDIVIDUAL", "eligible_roles": []string{"NOBODY"}, "prices": []obj{{"currency_code": "usd", "period": "MONTHLY", "amount": "-1"}}}
 	if env := wantError(t, e.post("/v1/admin/subscription-plans", bad, finance), http.StatusBadRequest, "VALIDATION_FAILED"); env.Error.Fields["eligible_roles"] == "" || env.Error.Fields["prices"] == "" {
 		t.Fatalf("fields: %+v", env.Error.Fields)
 	}

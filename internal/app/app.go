@@ -1681,6 +1681,8 @@ func NewRouter(d Deps) (http.Handler, error) {
 				r.Group(func(r chi.Router) {
 					r.Use(auth.RequirePlatformRole(subscriptions.PlanAdminRoles()...), adminLimiter.Middleware)
 					r.Post("/", subscriptionsH.CreatePlan)
+					// The fees schedule, written as plans (API 0.70.0).
+					r.Post("/schedule", subscriptionsH.LoadSchedule)
 					r.Patch("/{id}", subscriptionsH.UpdatePlan)
 					r.Post("/{id}/retire", subscriptionsH.RetirePlan)
 				})

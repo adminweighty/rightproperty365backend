@@ -300,13 +300,13 @@ func (s *PostgresStore) PackageUses(ctx context.Context, ids []uuid.UUID, today 
 // ---------------------------------------------------------------------------
 
 const assignmentColumns = `a.id, a.organisation_id, a.user_id, a.market_code, a.package_id, a.starts_on, a.ends_on, a.source, a.note,
-	a.assigned_by, a.assigned_by_name, a.created_at, a.cancelled_at, a.cancelled_by, a.subscription_id`
+	a.assigned_by, a.assigned_by_name, a.created_at, a.cancelled_at, a.cancelled_by, a.subscription_id, a.listing_limit`
 
 func scanAssignment(row pgx.CollectableRow) (Assignment, error) {
 	var a Assignment
 	var org, user *uuid.UUID
 	if err := row.Scan(&a.ID, &org, &user, &a.MarketCode, &a.PackageID, &a.StartsOn, &a.EndsOn, &a.Source, &a.Note,
-		&a.AssignedBy, &a.AssignedByName, &a.CreatedAt, &a.CancelledAt, &a.CancelledBy, &a.SubscriptionID); err != nil {
+		&a.AssignedBy, &a.AssignedByName, &a.CreatedAt, &a.CancelledAt, &a.CancelledBy, &a.SubscriptionID, &a.ListingLimit); err != nil {
 		return Assignment{}, err
 	}
 	if org != nil {
@@ -369,6 +369,7 @@ func resolve(ctx context.Context, q querier, acct Account, market string, today 
 		if err != nil {
 			return Resolved{}, err
 		}
+		p = out.Assignment.limited(p)
 		out.Basis, out.Package = BasisAssigned, &p
 	} else {
 		defaults, err := readPackages(ctx, q, `p.market_code = $1 AND p.is_default`, market)
@@ -384,6 +385,7 @@ func resolve(ctx context.Context, q querier, acct Account, market string, today 
 		if err != nil {
 			return Resolved{}, err
 		}
+		p = out.Scheduled.limited(p)
 		out.ScheduledPackage = &p
 	}
 	return out, nil
@@ -458,10 +460,10 @@ func insertAssignment(ctx context.Context, q querier, a Assignment) error {
 	}
 	if _, err := q.Exec(ctx, `
 		INSERT INTO listing_package_assignments (id, organisation_id, user_id, market_code, package_id, starts_on, ends_on, source, note,
-			assigned_by, assigned_by_name, created_at, subscription_id)
-		VALUES ($1, $2, $3, $4, $5, $6::date, $7::date, $8, $9, $10, $11, $12, $13)`,
+			assigned_by, assigned_by_name, created_at, subscription_id, listing_limit)
+		VALUES ($1, $2, $3, $4, $5, $6::date, $7::date, $8, $9, $10, $11, $12, $13, $14)`,
 		a.ID, org, user, a.MarketCode, a.PackageID, a.StartsOn, a.EndsOn, a.Source, a.Note, a.AssignedBy, a.AssignedByName, a.CreatedAt,
-		a.SubscriptionID); err != nil {
+		a.SubscriptionID, a.ListingLimit); err != nil {
 		return fmt.Errorf("create package assignment: %w", err)
 	}
 	return nil

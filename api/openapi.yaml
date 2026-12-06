@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: RightProperty365 API
-  version: 0.69.0
+  version: 0.70.0
   summary: Global property marketplace API (every country; Zimbabwe and the United Kingdom first).
   description: |
     Versioned REST API for RightProperty365.
@@ -15,6 +15,21 @@ info:
       returned as `trace_id` in error bodies.
     - Timestamps are RFC 3339 in UTC.
     - Request bodies must be `application/json`, at most 64 KB, and must not contain unknown fields.
+
+    The fees and pricing schedule (new in 0.70.0)
+    - Every line of the schedule is a subscription plan. A plan has a `category` (`LISTINGS`,
+      `HOSTING`, `DIRECTORY`, `SEEKER`, `CHECK`, `ADDON`), and may be priced per unit
+      (`unit_label`, such as `property`): it is then requested with a `quantity` from `min_units`
+      to `max_units` and invoiced the price times the quantity. Periods run from `ONE_OFF` (a
+      single purchase, kept for 30 days) and `WEEKLY` to `YEARLY`.
+    - Nothing takes money. A request is an invoice (`PENDING_PAYMENT`), and it starts only when a
+      `SUPER_ADMIN`, `PLATFORM_ADMIN` or `FINANCE_ADMIN` records the payment
+      (`POST /v1/admin/subscriptions/{id}/approve`).
+    - A subscriber holds one `LISTINGS` plan at a time. Paid, a `LISTINGS` plan priced per property
+      limits the account's live listings to the quantity paid for. Plans of the other categories
+      are held beside it (`extras` of `GET /v1/me/subscriptions`); what they give is delivered by
+      the team.
+    - `POST /v1/admin/subscription-plans/schedule` writes the schedule as plans, found by `code`.
 
     Listings managed for an account by an administrator (new in 0.69.0)
     - A `SUPER_ADMIN`, `PLATFORM_ADMIN` or `FINANCE_ADMIN` may upload and manage listings for an
@@ -8734,7 +8749,7 @@ paths:
               type: object
               properties:
                 renews_subscription_id: {type: string, format: uuid}
-                period: {type: string, enum: [QUARTERLY, YEARLY]}
+                period: {type: string, enum: [ONE_OFF, WEEKLY, FORTNIGHTLY, MONTHLY, TWO_MONTHS, QUARTERLY, YEARLY]}
                 due_on: {type: string, format: date}
                 terms: {type: string, maxLength: 2000}
                 lines:
@@ -8811,7 +8826,7 @@ paths:
               type: object
               properties:
                 renews_subscription_id: {type: string, format: uuid}
-                period: {type: string, enum: [QUARTERLY, YEARLY]}
+                period: {type: string, enum: [ONE_OFF, WEEKLY, FORTNIGHTLY, MONTHLY, TWO_MONTHS, QUARTERLY, YEARLY]}
                 due_on: {type: string, format: date}
                 terms: {type: string, maxLength: 2000}
                 lines:
@@ -14682,7 +14697,7 @@ paths:
               type: object
               additionalProperties: false
               properties:
-                period: { type: string, enum: [QUARTERLY, YEARLY] }
+                period: { type: string, enum: [ONE_OFF, WEEKLY, FORTNIGHTLY, MONTHLY, TWO_MONTHS, QUARTERLY, YEARLY] }
       responses:
         "201":
           description: The renewal, `PENDING_PAYMENT`.
@@ -15101,8 +15116,8 @@ paths:
       operationId: adminCreatePlan
       summary: Create a plan (SUPER_ADMIN, FINANCE_ADMIN, PLATFORM_ADMIN since 0.65.1; new in 0.25.0)
       description: |
-        Required: `name`, `subscriber_kind`, `eligible_roles` (professional account roles only:
-        never `CONSUMER` or `TENANT`), and at least one price (one per currency and period;
+        Required: `name`, `subscriber_kind`, `eligible_roles` (account roles; `CONSUMER` and
+        `TENANT` too since 0.70.0, for the seeker plans), and at least one price (one per currency and period;
         `amount` a positive decimal string with at most two decimals). `features` are
         `{code, limit}` with `limit` null for unlimited; `benefits` free text (at most 20).
       security:
@@ -15125,6 +15140,49 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /v1/admin/subscription-plans/schedule:
+    post:
+      tags: [admin, subscriptions]
+      operationId: adminLoadFeeSchedule
+      summary: Write the fees schedule as plans (SUPER_ADMIN, FINANCE_ADMIN, PLATFORM_ADMIN; new in 0.70.0)
+      description: |
+        Each line of the fees and pricing schedule creates its plan, or changes the ACTIVE plan
+        that has its `code`; loading again changes the plans in place. A retired plan is never
+        changed (`skipped`). With `retire_others`, every ACTIVE plan without a code is retired;
+        subscriptions already taken on it run to their end.
+      security:
+        - cookieSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                retire_others: { type: boolean }
+      responses:
+        "200":
+          description: What was written.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [schedule]
+                properties:
+                  schedule:
+                    type: object
+                    required: [version, created, updated, skipped, retired]
+                    properties:
+                      version: { type: string, examples: ["2026-12-03"] }
+                      created: { type: integer }
+                      updated: { type: integer }
+                      skipped: { type: array, items: { type: string } }
+                      retired: { type: integer }
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /v1/admin/subscription-plans/{id}:
     get:
       tags: [admin, subscriptions]
@@ -15223,7 +15281,7 @@ paths:
         - { name: status, in: query, schema: { type: string, enum: [PENDING_PAYMENT, ACTIVE, EXPIRED, REJECTED, CANCELLED] } }
         - { name: plan_id, in: query, schema: { type: string, format: uuid } }
         - { name: market, in: query, schema: { type: string, pattern: "^[A-Za-z]{2}$" } }
-        - { name: period, in: query, schema: { type: string, enum: [QUARTERLY, YEARLY] } }
+        - { name: period, in: query, schema: { type: string, enum: [ONE_OFF, WEEKLY, FORTNIGHTLY, MONTHLY, TWO_MONTHS, QUARTERLY, YEARLY] } }
         - { name: subscriber_kind, in: query, schema: { type: string, enum: [INDIVIDUAL, ORGANISATION] } }
         - { name: q, in: query, description: The invoice number or the subscriber's name., schema: { type: string } }
         - $ref: "#/components/parameters/RequestPage"
@@ -15276,7 +15334,7 @@ paths:
     post:
       tags: [admin, subscriptions]
       operationId: adminApproveSubscription
-      summary: Record the payment and activate (SUPER_ADMIN, FINANCE_ADMIN; new in 0.25.0)
+      summary: Record the payment and activate (SUPER_ADMIN, FINANCE_ADMIN, PLATFORM_ADMIN since 0.70.0; new in 0.25.0)
       description: |
         Only `PENDING_PAYMENT`. Records the payment received outside the platform (reference,
         amount in the invoice currency, the day it was received, a note) and activates the
@@ -15435,7 +15493,7 @@ paths:
     post:
       tags: [admin, subscriptions]
       operationId: adminRejectSubscription
-      summary: Refuse a request (SUPER_ADMIN, FINANCE_ADMIN; new in 0.25.0)
+      summary: Refuse a request (SUPER_ADMIN, FINANCE_ADMIN, PLATFORM_ADMIN since 0.70.0; new in 0.25.0)
       description: |
         Only `PENDING_PAYMENT`; `REJECTED` with the reason (emailed). When a payment had been
         received all the same, set `refund_due` (Refund Policy: service not activated, or
@@ -15470,7 +15528,7 @@ paths:
     post:
       tags: [admin, subscriptions]
       operationId: adminCancelSubscription
-      summary: Cancel a subscription (SUPER_ADMIN, FINANCE_ADMIN; new in 0.25.0)
+      summary: Cancel a subscription (SUPER_ADMIN, FINANCE_ADMIN, PLATFORM_ADMIN since 0.70.0; new in 0.25.0)
       description: |
         An `ACTIVE` (in force or upcoming) or `PENDING_PAYMENT` subscription becomes `CANCELLED`
         (`cancelled_by` `ADMIN`) with the reason. `refund_due` and `refund_note` record whether a
@@ -26412,7 +26470,7 @@ components:
               id: { type: string, format: uuid }
               invoice_number: { type: string }
               plan_name: { type: string }
-              period: { type: string, enum: [QUARTERLY, YEARLY] }
+              period: { type: string, enum: [ONE_OFF, WEEKLY, FORTNIGHTLY, MONTHLY, TWO_MONTHS, QUARTERLY, YEARLY] }
               status: { type: string, enum: [PENDING_PAYMENT, ACTIVE, EXPIRED, REJECTED, CANCELLED] }
               subscriber_kind: { type: string, enum: [INDIVIDUAL, ORGANISATION] }
               subscriber_name: { type: string }
@@ -26457,7 +26515,7 @@ components:
       required: [currency_code, period, amount]
       properties:
         currency_code: { type: string, pattern: "^[A-Z]{3}$" }
-        period: { type: string, enum: [QUARTERLY, YEARLY] }
+        period: { type: string, enum: [ONE_OFF, WEEKLY, FORTNIGHTLY, MONTHLY, TWO_MONTHS, QUARTERLY, YEARLY] }
         amount: { type: string, pattern: "^[0-9]+(\\.[0-9]{1,2})?$", description: "A decimal string; responses always have two decimals (\"30.00\")." }
         founding_amount: { type: string, pattern: "^[0-9]+(\\.[0-9]{1,2})?$", description: "New in 0.63.0. The founding price beside the standard one; below `amount`. Left out when there is none." }
     FoundingOffer:
@@ -26479,8 +26537,8 @@ components:
         description: { type: string }
         subscriber_kind:
           type: string
-          enum: [INDIVIDUAL, ORGANISATION]
-          description: INDIVIDUAL is taken by a professional for themselves; ORGANISATION by an organisation's OWNER for it.
+          enum: [INDIVIDUAL, ORGANISATION, ANY]
+          description: INDIVIDUAL is taken by a person for themselves; ORGANISATION by an organisation's OWNER for it; ANY (new in 0.70.0) either way, for the organisation when `organisation_id` is sent.
         eligible_roles: { type: array, items: { type: string }, description: Account roles (approved) the plan is offered to. }
         features: { type: array, items: { $ref: "#/components/schemas/PlanFeature" } }
         benefits: { type: array, items: { type: string } }
@@ -26488,6 +26546,13 @@ components:
         status: { type: string, enum: [ACTIVE, RETIRED] }
         sort_order: { type: integer }
         package_code: { type: [string, "null"], description: "New in 0.42.0. The listing package a paid subscription grants (by code, in the subscription's market); null for none." }
+        code: { type: [string, "null"], description: "New in 0.70.0. The plan's stable code (the fees schedule is loaded by it); null for a plan made by hand." }
+        category: { type: string, enum: [LISTINGS, HOSTING, DIRECTORY, SEEKER, CHECK, ADDON], description: "New in 0.70.0." }
+        category_label: { type: string, description: "New in 0.70.0. The category's wording." }
+        unit_label: { type: [string, "null"], description: "New in 0.70.0. What the price is per (property, person, post); null for a flat price." }
+        min_units: { type: integer, minimum: 1, description: "New in 0.70.0. The smallest quantity (1 for a flat price)." }
+        max_units: { type: [integer, "null"], description: "New in 0.70.0. The largest quantity; null for no upper limit." }
+        offer_ends_on: { type: [string, "null"], format: date, description: "New in 0.70.0. The last day the plan can be taken; afterwards it is not listed and a request answers 422 PLAN_OFFER_ENDED." }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
         retired_at: { type: [string, "null"], format: date-time }
@@ -26497,7 +26562,13 @@ components:
       properties:
         name: { type: string, maxLength: 120 }
         description: { type: string, maxLength: 2000 }
-        subscriber_kind: { type: string, enum: [INDIVIDUAL, ORGANISATION] }
+        subscriber_kind: { type: string, enum: [INDIVIDUAL, ORGANISATION, ANY] }
+        code: { type: string, pattern: "^([A-Za-z][A-Za-z0-9_]{1,47})?$", description: "New in 0.70.0. Unique; empty clears it." }
+        category: { type: string, enum: [LISTINGS, HOSTING, DIRECTORY, SEEKER, CHECK, ADDON], description: "New in 0.70.0. LISTINGS when omitted on create. Only a LISTINGS plan grants a listing package." }
+        unit_label: { type: string, maxLength: 30, description: "New in 0.70.0. Empty for a flat price." }
+        min_units: { type: integer, minimum: 1, maximum: 100000, description: "New in 0.70.0." }
+        max_units: { type: integer, minimum: 0, maximum: 100000, description: "New in 0.70.0. 0 for no upper limit." }
+        offer_ends_on: { type: string, description: "New in 0.70.0. YYYY-MM-DD; empty for none." }
         eligible_roles: { type: array, minItems: 1, items: { type: string } }
         features:
           type: array
@@ -26537,9 +26608,10 @@ components:
       additionalProperties: false
       properties:
         plan_id: { type: string, format: uuid }
-        period: { type: string, enum: [QUARTERLY, YEARLY] }
-        market_code: { type: string, pattern: "^[A-Za-z]{2}$", description: "INDIVIDUAL plans: the country whose currency is paid in." }
-        organisation_id: { type: string, format: uuid, description: ORGANISATION plans only. }
+        period: { type: string, enum: [ONE_OFF, WEEKLY, FORTNIGHTLY, MONTHLY, TWO_MONTHS, QUARTERLY, YEARLY] }
+        market_code: { type: string, pattern: "^[A-Za-z]{2}$", description: "For a person: the country whose currency is paid in." }
+        organisation_id: { type: string, format: uuid, description: "ORGANISATION plans, and ANY plans taken for an organisation." }
+        quantity: { type: integer, minimum: 1, description: "New in 0.70.0. How many units of a plan priced per unit (from its min_units to its max_units); the plan's min_units when omitted. 1 for a flat price." }
     Subscription:
       type: object
       description: |
@@ -26555,7 +26627,10 @@ components:
         plan_id: { type: string, format: uuid }
         plan_name: { type: string, description: The plan's name when it was requested. }
         founding: { type: boolean, description: "New in 0.63.0. Invoiced at the plan's founding price." }
-        period: { type: string, enum: [QUARTERLY, YEARLY] }
+        quantity: { type: integer, minimum: 1, description: "New in 0.70.0. Units invoiced (1 for a flat price); amount is the price times it." }
+        unit_label: { type: [string, "null"], description: "New in 0.70.0. What a unit is; null for a flat price." }
+        category: { type: string, enum: [LISTINGS, HOSTING, DIRECTORY, SEEKER, CHECK, ADDON], description: "New in 0.70.0. The plan's category when it was requested." }
+        period: { type: string, enum: [ONE_OFF, WEEKLY, FORTNIGHTLY, MONTHLY, TWO_MONTHS, QUARTERLY, YEARLY] }
         status: { type: string, enum: [PENDING_PAYMENT, ACTIVE, EXPIRED, REJECTED, CANCELLED] }
         subscriber:
           type: object
@@ -26654,6 +26729,7 @@ components:
               upcoming: { oneOf: [{ $ref: "#/components/schemas/Subscription" }, { type: "null" }] }
               pending: { oneOf: [{ $ref: "#/components/schemas/Subscription" }, { type: "null" }] }
               can_renew: { type: boolean }
+              extras: { type: array, description: "New in 0.70.0. The subscriptions outside the LISTINGS plans that wait for payment, run or start later.", items: { $ref: "#/components/schemas/Subscription" } }
               usage: { $ref: "#/components/schemas/SubscriptionUsage" }
               history: { type: array, items: { $ref: "#/components/schemas/Subscription" } }
     SubscriptionPayment:

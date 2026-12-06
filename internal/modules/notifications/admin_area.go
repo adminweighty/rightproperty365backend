@@ -39,10 +39,10 @@ func (h *Handlers) SetSubscriptionSource(source func(ctx context.Context, id uui
 
 // periodText is how a billing period is written in an email.
 func periodText(period string) string {
-	if period == subscriptions.PeriodYearly {
-		return "1 year"
+	if period == subscriptions.PeriodOneOff {
+		return "a one-off purchase"
 	}
-	return "3 months"
+	return subscriptions.PeriodLabel(period)
 }
 
 var subscriptionTemplates = map[string]struct{ template, status string }{

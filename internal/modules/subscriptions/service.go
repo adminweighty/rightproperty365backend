@@ -32,11 +32,17 @@ func ReadRoles() []string {
 }
 
 // DecisionRoles record payments, approve, reject and cancel subscriptions:
-// SUPER_ADMIN and FINANCE_ADMIN.
-func DecisionRoles() []string { return []string{auth.PlatformSuperAdmin, auth.PlatformFinanceAdmin} }
+// SUPER_ADMIN, PLATFORM_ADMIN and FINANCE_ADMIN (PLATFORM_ADMIN since API
+// 0.70.0: every payment and package is approved by hand).
+func DecisionRoles() []string {
+	return []string{auth.PlatformSuperAdmin, auth.PlatformAdmin, auth.PlatformFinanceAdmin}
+}
 
-// ProfessionalRoles are the account roles a plan may be offered to: every
-// selectable role except the property seekers'.
+// PlanRoles are the account roles a plan may be offered to: every
+// selectable role (the property seekers' too, for the seeker plans).
+func PlanRoles() []string { return identity.SelectableAccountRoles() }
+
+// ProfessionalRoles are the selectable roles except the property seekers'.
 func ProfessionalRoles() []string {
 	var out []string
 	for _, r := range identity.SelectableAccountRoles() {
@@ -105,11 +111,21 @@ type PlanInput struct {
 	// PackageCode is the listing package a paid subscription grants (""
 	// clears it).
 	PackageCode *string `json:"package_code"`
+	// API 0.70.0. Code "" clears it. UnitLabel "" makes the price flat.
+	// MaxUnits 0 means no upper limit. OfferEndsOn is YYYY-MM-DD, "" for
+	// none.
+	Code        *string `json:"code"`
+	Category    *string `json:"category"`
+	UnitLabel   *string `json:"unit_label"`
+	MinUnits    *int    `json:"min_units"`
+	MaxUnits    *int    `json:"max_units"`
+	OfferEndsOn *string `json:"offer_ends_on"`
 }
 
 var (
 	currencyRe    = regexp.MustCompile(`^[A-Z]{3}$`)
 	packageCodeRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]{1,31}$`)
+	planCodeRe    = regexp.MustCompile(`^[A-Z][A-Z0-9_]{1,47}$`)
 )
 
 func runes(s string) int { return utf8.RuneCountInString(s) }
@@ -118,6 +134,7 @@ func runes(s string) int { return utf8.RuneCountInString(s) }
 // be present).
 func applyPlan(p *Plan, in PlanInput, create bool) error {
 	fields := map[string]string{}
+	p.normalise()
 	if in.Name != nil {
 		p.Name = strings.TrimSpace(*in.Name)
 	}
@@ -133,17 +150,17 @@ func applyPlan(p *Plan, in PlanInput, create bool) error {
 	if in.SubscriberKind != nil {
 		p.SubscriberKind = strings.ToUpper(strings.TrimSpace(*in.SubscriberKind))
 	}
-	if (create || in.SubscriberKind != nil) && p.SubscriberKind != KindIndividual && p.SubscriberKind != KindOrganisation {
-		fields["subscriber_kind"] = "must be INDIVIDUAL or ORGANISATION"
+	if (create || in.SubscriberKind != nil) && p.SubscriberKind != KindIndividual && p.SubscriberKind != KindOrganisation && p.SubscriberKind != KindAny {
+		fields["subscriber_kind"] = "must be INDIVIDUAL, ORGANISATION or ANY"
 	}
 	if in.EligibleRoles != nil {
 		p.EligibleRoles = nil
-		allowed := ProfessionalRoles()
+		allowed := PlanRoles()
 		for _, r := range *in.EligibleRoles {
 			r = strings.ToUpper(strings.TrimSpace(r))
 			switch {
 			case !slices.Contains(allowed, r):
-				fields["eligible_roles"] = "must be professional account roles (" + strings.Join(allowed, ", ") + ")"
+				fields["eligible_roles"] = "must be account roles (" + strings.Join(allowed, ", ") + ")"
 			case slices.Contains(p.EligibleRoles, r):
 				fields["eligible_roles"] = "must not repeat a role"
 			default:
@@ -196,7 +213,7 @@ func applyPlan(p *Plan, in PlanInput, create bool) error {
 			case !currencyRe.MatchString(cur):
 				fields["prices"] = "currency_code must be an ISO 4217 code"
 			case !slices.Contains(Periods(), period):
-				fields["prices"] = "period must be QUARTERLY or YEARLY"
+				fields["prices"] = "period " + periodsMessage()
 			case !ok:
 				fields["prices"] = "amount must be a positive number with at most two decimals, as a string"
 			default:
@@ -228,7 +245,68 @@ func applyPlan(p *Plan, in PlanInput, create bool) error {
 		}
 		p.PackageCode = code
 	}
-	if _, limits := p.Limit(FeatureMaxActiveListings); limits && p.PackageCode == "" {
+	if in.Code != nil {
+		p.Code = strings.ToUpper(strings.TrimSpace(*in.Code))
+		if p.Code != "" && !planCodeRe.MatchString(p.Code) {
+			fields["code"] = "must be 2 to 48 characters: A-Z, 0-9 and _, starting with a letter (or empty for none)"
+		}
+	}
+	if in.Category != nil {
+		p.Category = strings.ToUpper(strings.TrimSpace(*in.Category))
+		if !slices.Contains(Categories(), p.Category) {
+			fields["category"] = "must be one of " + strings.Join(Categories(), ", ")
+		}
+	}
+	if in.UnitLabel != nil {
+		p.UnitLabel = strings.ToLower(strings.TrimSpace(*in.UnitLabel))
+		if runes(p.UnitLabel) > MaxUnitLabel {
+			fields["unit_label"] = "must be at most 30 characters (what the price is per, such as property), or empty for a flat price"
+		}
+	}
+	if in.MinUnits != nil {
+		p.MinUnits = *in.MinUnits
+	}
+	if in.MaxUnits != nil {
+		p.MaxUnits = nil
+		if *in.MaxUnits != 0 {
+			n := *in.MaxUnits
+			p.MaxUnits = &n
+		}
+	}
+	if !p.PerUnit() {
+		p.MinUnits, p.MaxUnits = 1, nil
+	}
+	switch {
+	case p.MinUnits < 1 || p.MinUnits > MaxUnits:
+		fields["min_units"] = "must be between 1 and 100000"
+	case p.MaxUnits != nil && (*p.MaxUnits < p.MinUnits || *p.MaxUnits > MaxUnits):
+		fields["max_units"] = "must be from min_units to 100000, or 0 for no upper limit"
+	}
+	if in.OfferEndsOn != nil {
+		p.OfferEndsOn = nil
+		if raw := strings.TrimSpace(*in.OfferEndsOn); raw != "" {
+			day, err := time.Parse(PaymentDayLayout, raw)
+			if err != nil {
+				fields["offer_ends_on"] = "must be a date (YYYY-MM-DD), or empty for none"
+			} else {
+				p.OfferEndsOn = &day
+			}
+		}
+	}
+	// A LISTINGS plan priced per property limits the listings to the
+	// quantity paid for; its own limit is the most a subscriber can buy.
+	if p.Category == CategoryListings && p.PerUnit() {
+		kept := []Feature{{Code: FeatureMaxActiveListings, Limit: p.MaxUnits}}
+		for _, f := range p.Features {
+			if f.Code != FeatureMaxActiveListings {
+				kept = append(kept, f)
+			}
+		}
+		p.Features = kept
+	}
+	if p.Category != CategoryListings {
+		p.PackageCode = ""
+	} else if _, limits := p.Limit(FeatureMaxActiveListings); limits && p.PackageCode == "" {
 		p.PackageCode = packageCodeFor(*p)
 	}
 	if len(fields) > 0 {
@@ -239,7 +317,16 @@ func applyPlan(p *Plan, in PlanInput, create bool) error {
 
 func planState(p Plan) map[string]any {
 	return map[string]any{"name": p.Name, "status": p.Status, "subscriber_kind": p.SubscriberKind, "eligible_roles": p.EligibleRoles,
-		"features": p.Features, "prices": p.Prices, "sort_order": p.SortOrder, "package_code": p.PackageCode}
+		"features": p.Features, "prices": p.Prices, "sort_order": p.SortOrder, "package_code": p.PackageCode, "code": p.Code,
+		"category": p.Category, "unit_label": p.UnitLabel, "min_units": p.MinUnits, "max_units": p.MaxUnits, "offer_ends_on": offerDay(p.OfferEndsOn)}
+}
+
+func offerDay(t *time.Time) *string {
+	if t == nil {
+		return nil
+	}
+	day := t.Format(PaymentDayLayout)
+	return &day
 }
 
 // Plans returns every plan (retired ones too when asked).
@@ -369,8 +456,9 @@ func (s *Service) AvailablePlans(ctx context.Context, p *auth.Principal, market 
 		return nil, "", err
 	}
 	out := []Plan{}
+	now := s.now()
 	for _, plan := range all {
-		if !eligible(p, plan) {
+		if !eligible(p, plan) || !plan.OfferOpen(now) {
 			continue
 		}
 		if currency != "" {
@@ -405,16 +493,25 @@ type SubscriberState struct {
 	HasLimit          bool
 	// PackageCode is the current plan's listing package ("": none).
 	PackageCode string
+	// Extras are the subscriber's subscriptions outside the LISTINGS plans
+	// that wait for payment, run or start later (API 0.70.0).
+	Extras []Subscription
 }
 
 func (s *Service) state(ctx context.Context, sub Subscriber, list []Subscription, now time.Time) (SubscriberState, error) {
-	st := SubscriberState{Subscriber: sub, History: []Subscription{}}
+	st := SubscriberState{Subscriber: sub, History: []Subscription{}, Extras: []Subscription{}}
 	for i := range list {
 		x := list[i]
 		if x.SubscriberID != sub.ID || x.SubscriberKind != sub.Kind {
 			continue
 		}
 		st.History = append(st.History, x)
+		if x.Category != "" && x.Category != CategoryListings {
+			if x.Status == StatusPendingPayment || x.EffectiveStatus(now) == StatusActive {
+				st.Extras = append(st.Extras, x)
+			}
+			continue
+		}
 		switch {
 		case x.Current(now) && st.Current == nil:
 			st.Current = &list[i]
@@ -432,6 +529,9 @@ func (s *Service) state(ctx context.Context, sub Subscriber, list []Subscription
 			st.PackageCode = plan.PackageCode
 		} else if !errors.Is(err, ErrPlanNotFound) {
 			return SubscriberState{}, err
+		}
+		if n, ok := st.Current.ListingLimit(); ok {
+			st.MaxActiveListings, st.HasLimit = &n, true
 		}
 	}
 	n, err := s.d.Store.ActiveListings(ctx, sub.Kind, sub.ID, now)
@@ -468,12 +568,15 @@ type RequestInput struct {
 	Period         string `json:"period"`
 	MarketCode     string `json:"market_code"`
 	OrganisationID string `json:"organisation_id"`
+	// Quantity is how many units of a plan priced per unit (API 0.70.0);
+	// omitted, it is the plan's minimum.
+	Quantity int `json:"quantity"`
 }
 
 // resolveSubscriber decides who the subscription is for and its market.
 func resolveSubscriber(p *auth.Principal, plan Plan, in RequestInput, fields map[string]string) (Subscriber, string) {
 	market := strings.ToUpper(strings.TrimSpace(in.MarketCode))
-	if plan.SubscriberKind == KindOrganisation {
+	if plan.SubscriberKind == KindOrganisation || (plan.SubscriberKind == KindAny && strings.TrimSpace(in.OrganisationID) != "") {
 		id, err := uuid.Parse(strings.TrimSpace(in.OrganisationID))
 		if err != nil {
 			fields["organisation_id"] = "is required for this plan (an organisation you own)"
@@ -510,7 +613,7 @@ func (s *Service) Request(ctx context.Context, p *auth.Principal, in RequestInpu
 	}
 	period := strings.ToUpper(strings.TrimSpace(in.Period))
 	if !slices.Contains(Periods(), period) {
-		fields["period"] = "must be QUARTERLY or YEARLY"
+		fields["period"] = periodsMessage()
 	}
 	if len(fields) > 0 {
 		return Subscription{}, &ValidationError{Fields: fields}
@@ -519,8 +622,20 @@ func (s *Service) Request(ctx context.Context, p *auth.Principal, in RequestInpu
 	if err != nil {
 		return Subscription{}, err
 	}
+	plan.normalise()
+	now := s.now()
 	if plan.Status != PlanActive {
 		return Subscription{}, ErrPlanNotAvailable
+	}
+	if !plan.OfferOpen(now) {
+		return Subscription{}, ErrOfferEnded
+	}
+	quantity := in.Quantity
+	if quantity == 0 {
+		quantity = plan.MinUnits
+	}
+	if msg := plan.QuantityError(quantity); msg != "" {
+		fields["quantity"] = msg
 	}
 	sub, market := resolveSubscriber(p, plan, in, fields)
 	if len(fields) > 0 {
@@ -539,7 +654,6 @@ func (s *Service) Request(ctx context.Context, p *auth.Principal, in RequestInpu
 	if !ok {
 		return Subscription{}, &ValidationError{Fields: map[string]string{"market_code": "is not a known country code"}}
 	}
-	now := s.now()
 	price, err := s.chargeFor(ctx, plan, currency, period, sub.Kind, sub.ID, now)
 	if err != nil {
 		return Subscription{}, err
@@ -552,23 +666,14 @@ func (s *Service) Request(ctx context.Context, p *auth.Principal, in RequestInpu
 	requester := p.UserID
 	x := Subscription{ID: uuid.New(), InvoiceNumber: number, PlanID: plan.ID, PlanName: plan.Name, Period: period, Status: StatusPendingPayment,
 		SubscriberKind: sub.Kind, SubscriberID: sub.ID, SubscriberName: sub.Name, RequestedBy: &requester, RequestedByName: p.Name,
-		MarketCode: market, CurrencyCode: currency, Amount: price.Amount, Founding: price.Founding, CreatedAt: now, UpdatedAt: now}
+		MarketCode: market, CurrencyCode: currency, Amount: MulAmount(price.Amount, quantity), Quantity: quantity, UnitLabel: plan.UnitLabel,
+		Category: plan.Category, Founding: price.Founding, CreatedAt: now, UpdatedAt: now}
 	if sub.Kind == KindOrganisation {
 		org := sub.ID
 		x.OrganisationID = &org
 	}
 	ev := NewEvent(x.ID, ActionRequested, ActorSubscriber, p.UserID, p.Name, "", now)
-	err = s.d.Store.CreateSubscription(ctx, x, ev, func(existing []Subscription) error {
-		for _, e := range existing {
-			switch {
-			case e.Status == StatusPendingPayment:
-				return ErrPendingExists
-			case e.EffectiveStatus(now) == StatusActive:
-				return ErrActiveExists
-			}
-		}
-		return nil
-	})
+	err = s.d.Store.CreateSubscription(ctx, x, ev, func(existing []Subscription) error { return conflict(existing, x, false, now) })
 	if err != nil {
 		return Subscription{}, err
 	}
@@ -625,6 +730,8 @@ func (s *Service) CancelPending(ctx context.Context, p *auth.Principal, id uuid.
 type RenewInput struct {
 	// Period defaults to the current subscription's.
 	Period string `json:"period"`
+	// Quantity defaults to the current subscription's (API 0.70.0).
+	Quantity int `json:"quantity"`
 }
 
 // Renew asks for the next period of a current subscription: from 30 days
@@ -641,8 +748,9 @@ func (s *Service) Renew(ctx context.Context, p *auth.Principal, id uuid.UUID, in
 		period = cur.Period
 	}
 	if !slices.Contains(Periods(), period) {
-		return Subscription{}, &ValidationError{Fields: map[string]string{"period": "must be QUARTERLY or YEARLY"}}
+		return Subscription{}, &ValidationError{Fields: map[string]string{"period": periodsMessage()}}
 	}
+	cur.normalise()
 	if !cur.Current(now) {
 		return Subscription{}, ErrState
 	}
@@ -653,8 +761,19 @@ func (s *Service) Renew(ctx context.Context, p *auth.Principal, id uuid.UUID, in
 	if err != nil {
 		return Subscription{}, err
 	}
+	plan.normalise()
 	if plan.Status != PlanActive {
 		return Subscription{}, ErrPlanNotAvailable
+	}
+	if !plan.OfferOpen(now) {
+		return Subscription{}, ErrOfferEnded
+	}
+	quantity := in.Quantity
+	if quantity == 0 {
+		quantity = cur.Quantity
+	}
+	if msg := plan.QuantityError(quantity); msg != "" {
+		return Subscription{}, &ValidationError{Fields: map[string]string{"quantity": msg}}
 	}
 	price, err := s.chargeFor(ctx, plan, cur.CurrencyCode, period, cur.SubscriberKind, cur.SubscriberID, now)
 	if err != nil {
@@ -667,20 +786,11 @@ func (s *Service) Renew(ctx context.Context, p *auth.Principal, id uuid.UUID, in
 	requester, of := p.UserID, cur.ID
 	x := Subscription{ID: uuid.New(), InvoiceNumber: number, PlanID: plan.ID, PlanName: plan.Name, Period: period, Status: StatusPendingPayment,
 		SubscriberKind: cur.SubscriberKind, SubscriberID: cur.SubscriberID, SubscriberName: cur.SubscriberName, OrganisationID: cur.OrganisationID,
-		RequestedBy: &requester, RequestedByName: p.Name, MarketCode: cur.MarketCode, CurrencyCode: price.Currency, Amount: price.Amount, Founding: price.Founding,
+		RequestedBy: &requester, RequestedByName: p.Name, MarketCode: cur.MarketCode, CurrencyCode: price.Currency,
+		Amount: MulAmount(price.Amount, quantity), Quantity: quantity, UnitLabel: plan.UnitLabel, Category: plan.Category, Founding: price.Founding,
 		RenewalOf: &of, CreatedAt: now, UpdatedAt: now}
 	ev := NewEvent(x.ID, ActionRenewalRequested, ActorSubscriber, p.UserID, p.Name, "Renewal of "+cur.InvoiceNumber, now)
-	err = s.d.Store.CreateSubscription(ctx, x, ev, func(existing []Subscription) error {
-		for _, e := range existing {
-			switch {
-			case e.Status == StatusPendingPayment:
-				return ErrPendingExists
-			case e.Upcoming(now):
-				return ErrActiveExists
-			}
-		}
-		return nil
-	})
+	err = s.d.Store.CreateSubscription(ctx, x, ev, func(existing []Subscription) error { return conflict(existing, x, true, now) })
 	if err != nil {
 		return Subscription{}, err
 	}
@@ -698,7 +808,7 @@ func (s *Service) List(ctx context.Context, f Filter) ([]Subscription, int, erro
 		fields["status"] = "must be one of " + strings.Join(Statuses(), ", ")
 	}
 	if f.Period != "" && !slices.Contains(Periods(), f.Period) {
-		fields["period"] = "must be QUARTERLY or YEARLY"
+		fields["period"] = periodsMessage()
 	}
 	if f.SubscriberKind != "" && f.SubscriberKind != KindIndividual && f.SubscriberKind != KindOrganisation {
 		fields["subscriber_kind"] = "must be INDIVIDUAL or ORGANISATION"
@@ -737,6 +847,9 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID) (Detail, error) {
 	if plan, err := s.d.Store.Plan(ctx, x.PlanID); err == nil {
 		d.MaxActiveListings, d.HasLimit = plan.Limit(FeatureMaxActiveListings)
 		d.PackageCode = plan.PackageCode
+	}
+	if n, ok := x.ListingLimit(); ok {
+		d.MaxActiveListings, d.HasLimit = &n, true
 	}
 	if d.ActiveListings, err = s.d.Store.ActiveListings(ctx, x.SubscriberKind, x.SubscriberID, s.now()); err != nil {
 		return Detail{}, err
@@ -819,8 +932,14 @@ func (s *Service) activate(ctx context.Context, id uuid.UUID, by recorder, pay P
 	if err != nil {
 		return Detail{}, err
 	}
+	cur.normalise()
 	start := now
 	for _, o := range others {
+		// Only a period of the same holding pushes the start, and only where
+		// one is held at a time (a check or an add-on starts at once).
+		if !heldOnce(cur.Category) || !sameHolding(o, cur) {
+			continue
+		}
 		if o.ID != cur.ID && o.EndsAt != nil && o.EndsAt.After(start) {
 			start = *o.EndsAt
 		}
@@ -869,8 +988,11 @@ func (s *Service) activate(ctx context.Context, id uuid.UUID, by recorder, pay P
 			NewEvent(x.ID, ActionPaymentRecorded, by.actorType, by.userID, by.name, paid, now),
 			NewEvent(x.ID, ActionActivated, by.actorType, by.userID, by.name, "", now),
 		}, Audit: &audit, Outbox: EventActivated}
-		if packageCode != "" {
+		if packageCode != "" && cur.Category == CategoryListings {
 			ch.Entitlement = &Entitlement{Grant: true, PackageCode: packageCode, Mirror: mirror}
+			if n, ok := x.ListingLimit(); ok {
+				ch.Entitlement.ListingLimit = &n
+			}
 		}
 		// A founding invoice paid: the subscriber takes a place (kept if they hold one).
 		if x.Founding && !founding.Member {

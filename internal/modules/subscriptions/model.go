@@ -58,21 +58,59 @@ func Statuses() []string {
 	return []string{StatusPendingPayment, StatusActive, StatusExpired, StatusRejected, StatusCancelled}
 }
 
-// Billing periods.
+// Billing periods. ONE_OFF is a single purchase (a check, a post), kept on
+// the books for 30 days.
 const (
-	PeriodQuarterly = "QUARTERLY"
-	PeriodYearly    = "YEARLY"
+	PeriodOneOff      = "ONE_OFF"
+	PeriodWeekly      = "WEEKLY"
+	PeriodFortnightly = "FORTNIGHTLY"
+	PeriodMonthly     = "MONTHLY"
+	PeriodTwoMonths   = "TWO_MONTHS"
+	PeriodQuarterly   = "QUARTERLY"
+	PeriodYearly      = "YEARLY"
 )
 
-// Periods returns the billing periods.
-func Periods() []string { return []string{PeriodQuarterly, PeriodYearly} }
+// Periods returns the billing periods, shortest first.
+func Periods() []string {
+	return []string{PeriodOneOff, PeriodWeekly, PeriodFortnightly, PeriodMonthly, PeriodTwoMonths, PeriodQuarterly, PeriodYearly}
+}
 
-// End returns when a period that starts at start ends: 3 or 12 calendar
+// periodsMessage is the validation message of a period.
+func periodsMessage() string { return "must be one of " + strings.Join(Periods(), ", ") }
+
+var periodLabels = map[string]string{
+	PeriodOneOff: "One-off", PeriodWeekly: "1 week", PeriodFortnightly: "2 weeks", PeriodMonthly: "1 month",
+	PeriodTwoMonths: "2 months", PeriodQuarterly: "3 months", PeriodYearly: "1 year",
+}
+
+// PeriodLabel is how a period is shown.
+func PeriodLabel(period string) string {
+	if l, ok := periodLabels[period]; ok {
+		return l
+	}
+	return period
+}
+
+// End returns when a period that starts at start ends. WEEKLY, FORTNIGHTLY
+// and ONE_OFF are 7, 14 and 30 days. The others are 1, 2, 3 or 12 calendar
 // months later, kept inside the target month (30 November + 3 months is the
 // end of February, not 2 March; 29 February + 1 year is 28 February).
 func End(period string, start time.Time) time.Time {
+	switch period {
+	case PeriodWeekly:
+		return start.AddDate(0, 0, 7)
+	case PeriodFortnightly:
+		return start.AddDate(0, 0, 14)
+	case PeriodOneOff:
+		return start.AddDate(0, 0, 30)
+	}
 	months := 3
-	if period == PeriodYearly {
+	switch period {
+	case PeriodMonthly:
+		months = 1
+	case PeriodTwoMonths:
+		months = 2
+	case PeriodYearly:
 		months = 12
 	}
 	end := start.AddDate(0, months, 0)
@@ -83,10 +121,52 @@ func End(period string, start time.Time) time.Time {
 	return end
 }
 
+// Plan categories (API 0.70.0). A subscriber holds one LISTINGS plan at a
+// time, and it sets how many listings they may have live. Plans of the other
+// categories are held beside it; what they give is delivered by the team once
+// the payment is approved.
+const (
+	CategoryListings  = "LISTINGS"
+	CategoryHosting   = "HOSTING"
+	CategoryDirectory = "DIRECTORY"
+	CategorySeeker    = "SEEKER"
+	CategoryCheck     = "CHECK"
+	CategoryAddon     = "ADDON"
+)
+
+// Categories returns the plan categories in the order they are shown.
+func Categories() []string {
+	return []string{CategoryListings, CategoryHosting, CategoryDirectory, CategorySeeker, CategoryCheck, CategoryAddon}
+}
+
+var categoryLabels = map[string]string{
+	CategoryListings: "Listings", CategoryHosting: "Hosts, venues and developments", CategoryDirectory: "Directory profiles",
+	CategorySeeker: "Property seekers", CategoryCheck: "Checks and verification", CategoryAddon: "Add-ons",
+}
+
+// CategoryLabel is how a category is shown.
+func CategoryLabel(c string) string {
+	if l, ok := categoryLabels[c]; ok {
+		return l
+	}
+	return c
+}
+
+// heldOnce reports whether a subscriber holds at most one paid period of a
+// plan of the category at a time (a second is a renewal). Checks, add-ons
+// and hosting fees can be bought again while one runs.
+func heldOnce(category string) bool {
+	return category == CategoryListings || category == CategoryDirectory || category == CategorySeeker
+}
+
 // Subscriber kinds (and the plans they may take).
 const (
 	KindIndividual   = "INDIVIDUAL"
 	KindOrganisation = "ORGANISATION"
+	// KindAny is a plan a person takes for themselves or, naming an
+	// organisation they own, for it (API 0.70.0). A subscription is always
+	// INDIVIDUAL or ORGANISATION.
+	KindAny = "ANY"
 )
 
 // Plan statuses.
@@ -176,6 +256,9 @@ const (
 	MaxNoteRunes     = 1000
 	MaxReferenceLen  = 100
 	MaxFeatureLimit  = 1000000
+	MaxUnits         = 100000
+	MaxUnitLabel     = 30
+	MaxCodeLen       = 48
 	DefaultPageSize  = 20
 	MaxPageSize      = 100
 	InvoicePrefix    = "RPS"
@@ -201,6 +284,7 @@ const (
 	CodePaymentTooLow        = "PAYMENT_AMOUNT_TOO_LOW"
 	CodeNotOrganisationOwner = "NOT_ORGANISATION_OWNER"
 	CodePaymentMismatch      = "PAYMENT_MISMATCH"
+	CodeOfferEnded           = "PLAN_OFFER_ENDED"
 )
 
 // Errors, mapped to HTTP by the handler.
@@ -220,6 +304,8 @@ var (
 	// ErrPaymentMismatch is a gateway payment whose amount or currency is
 	// not the invoice's.
 	ErrPaymentMismatch = errors.New("the payment does not match the invoice")
+	// ErrOfferEnded: the plan's offer ended (Plan.OfferEndsOn has passed).
+	ErrOfferEnded = errors.New("the plan's offer has ended")
 )
 
 // ValidationError carries per-field messages for a 400 response.
@@ -259,10 +345,58 @@ type Plan struct {
 	// PackageCode is the listing package a paid subscription grants (""
 	// for none).
 	PackageCode string
+	// Code is the plan's stable code ("" for a plan made by hand; API
+	// 0.70.0): the fees schedule is loaded by it.
+	Code string
+	// Category is what kind of fee the plan is (Categories).
+	Category string
+	// UnitLabel is what the price is per ("property", "person"; "" for a
+	// flat price). A plan with one is bought in a quantity from MinUnits to
+	// MaxUnits (nil: no upper limit), and its price is multiplied by it.
+	UnitLabel string
+	MinUnits  int
+	MaxUnits  *int
+	// OfferEndsOn is the last day (UTC) the plan can be taken (nil: open).
+	OfferEndsOn *time.Time
 	CreatedBy   *uuid.UUID
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	RetiredAt   *time.Time
+}
+
+// PerUnit reports whether the plan is priced per unit.
+func (p Plan) PerUnit() bool { return p.UnitLabel != "" }
+
+// normalise fills what a plan written before API 0.70.0 leaves empty.
+func (p *Plan) normalise() {
+	if p.Category == "" {
+		p.Category = CategoryListings
+	}
+	if p.MinUnits < 1 {
+		p.MinUnits = 1
+	}
+}
+
+// OfferOpen reports whether the plan can still be taken at now.
+func (p Plan) OfferOpen(now time.Time) bool {
+	if p.OfferEndsOn == nil {
+		return true
+	}
+	y, m, d := now.UTC().Date()
+	return !time.Date(y, m, d, 0, 0, 0, 0, time.UTC).After(*p.OfferEndsOn)
+}
+
+// QuantityError explains a quantity the plan does not take ("" when fine).
+func (p Plan) QuantityError(quantity int) string {
+	switch {
+	case !p.PerUnit() && quantity != 1:
+		return "must be 1: this plan is not priced per unit"
+	case p.PerUnit() && p.MaxUnits != nil && (quantity < p.MinUnits || quantity > *p.MaxUnits):
+		return fmt.Sprintf("must be between %d and %d for this plan", p.MinUnits, *p.MaxUnits)
+	case p.PerUnit() && (quantity < p.MinUnits || quantity > MaxUnits):
+		return fmt.Sprintf("must be at least %d for this plan", p.MinUnits)
+	}
+	return ""
 }
 
 // PriceFor returns the plan's price in a currency for a period.
@@ -317,6 +451,9 @@ type Entitlement struct {
 	// Mirror is the plan the package mirrors (API 0.63.0): the country's
 	// package is created from it when it does not exist yet. Nil for none.
 	Mirror *PlanMirror
+	// ListingLimit is the number of listings paid for (a plan priced per
+	// property; API 0.70.0). Nil: the package's own limit.
+	ListingLimit *int
 }
 
 // EntitlementFunc applies an entitlement in memory.
@@ -339,6 +476,12 @@ type Subscription struct {
 	MarketCode      string
 	CurrencyCode    string
 	Amount          string
+	// Quantity is how many units were invoiced (1 for a flat price),
+	// UnitLabel what a unit is and Category the plan's category, as they
+	// were when it was requested (API 0.70.0).
+	Quantity  int
+	UnitLabel string
+	Category  string
 	// Founding: invoiced at the plan's founding price (API 0.63.0).
 	Founding        bool
 	RenewalOf       *uuid.UUID
@@ -384,7 +527,71 @@ func (s Subscription) RenewalOpensAt() *time.Time {
 		return nil
 	}
 	t := s.EndsAt.Add(-RenewalWindow)
+	// A period shorter than the window can be renewed from its start.
+	if s.StartsAt != nil && t.Before(*s.StartsAt) {
+		t = *s.StartsAt
+	}
 	return &t
+}
+
+// normalise fills what a subscription written before API 0.70.0 leaves empty.
+func (s *Subscription) normalise() {
+	if s.Category == "" {
+		s.Category = CategoryListings
+	}
+	if s.Quantity < 1 {
+		s.Quantity = 1
+	}
+}
+
+// sameHolding reports whether two subscriptions are periods of the same
+// thing for their subscriber: the one LISTINGS plan, or the same plan.
+func sameHolding(a, b Subscription) bool {
+	a.normalise()
+	b.normalise()
+	if a.Category == CategoryListings || b.Category == CategoryListings {
+		return a.Category == b.Category
+	}
+	return a.PlanID == b.PlanID
+}
+
+// conflict is why x cannot be requested beside the subscriber's existing
+// subscriptions (nil when it can). A renewal is refused by a period already
+// paid for later; a first request by one in force.
+func conflict(existing []Subscription, x Subscription, renewal bool, now time.Time) error {
+	x.normalise()
+	for _, e := range existing {
+		if !sameHolding(e, x) {
+			continue
+		}
+		switch {
+		case e.Status == StatusPendingPayment:
+			return ErrPendingExists
+		case !heldOnce(x.Category):
+		case renewal && e.Upcoming(now), !renewal && e.EffectiveStatus(now) == StatusActive:
+			return ErrActiveExists
+		}
+	}
+	return nil
+}
+
+// MulAmount multiplies a decimal amount by a quantity (two decimals).
+func MulAmount(amount string, quantity int) string {
+	r, ok := new(big.Rat).SetString(amount)
+	if !ok {
+		return amount
+	}
+	return r.Mul(r, big.NewRat(int64(quantity), 1)).FloatString(2)
+}
+
+// ListingLimit is the number of live listings the subscription itself pays
+// for: its quantity, for a LISTINGS plan priced per property. ok is false
+// when the plan's own limit applies.
+func (s Subscription) ListingLimit() (int, bool) {
+	if s.UnitLabel == "" || (s.Category != "" && s.Category != CategoryListings) {
+		return 0, false
+	}
+	return max(s.Quantity, 1), true
 }
 
 // Event is one entry of a subscription's history.

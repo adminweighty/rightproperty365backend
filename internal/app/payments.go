@@ -30,7 +30,7 @@ func invoiceGrant(x subscriptions.Subscription, e subscriptions.Entitlement, at 
 	}
 	from, to := packages.InvoiceDates(*x.StartsAt, *x.EndsAt)
 	return packages.InvoiceGrant{Account: acct, MarketCode: x.MarketCode, PackageCode: code, StartsOn: from, EndsOn: to, SubscriptionID: x.ID,
-		Label: invoiceLabel(x), At: at, Mirror: packageMirror(e.Mirror)}, true
+		Label: invoiceLabel(x), At: at, Mirror: packageMirror(e.Mirror), ListingLimit: e.ListingLimit}, true
 }
 
 // packageMirror is a plan's mirror as the packages module takes it.

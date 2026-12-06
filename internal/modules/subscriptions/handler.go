@@ -43,12 +43,13 @@ var answers = []struct {
 	{ErrPriceMissing, http.StatusUnprocessableEntity, CodePriceNotAvailable, "This plan has no price for that period in your country's currency."},
 	{ErrNotFound, http.StatusNotFound, CodeSubscriptionNotFound, "This subscription does not exist."},
 	{ErrState, http.StatusConflict, CodeSubscriptionState, "The subscription's status does not allow this. Reload it and try again."},
-	{ErrPendingExists, http.StatusConflict, CodePendingExists, "A subscription is already waiting for payment. Pay its invoice or cancel it first."},
-	{ErrActiveExists, http.StatusConflict, CodeActiveExists, "There is already an active subscription. Renew it from 30 days before it ends."},
+	{ErrPendingExists, http.StatusConflict, CodePendingExists, "A request for this is already waiting for payment. Pay its invoice or cancel it first."},
+	{ErrActiveExists, http.StatusConflict, CodeActiveExists, "This is already active. Renew it instead; renewal opens 30 days before it ends, or at once for a shorter period."},
 	{ErrRenewalNotOpen, http.StatusConflict, CodeRenewalNotOpen, "Renewal opens 30 days before the subscription ends."},
 	{ErrPaymentTooLow, http.StatusUnprocessableEntity, CodePaymentTooLow, "The payment recorded is less than the invoice amount."},
 	{ErrNotOwner, http.StatusForbidden, CodeNotOrganisationOwner, "Only the organisation's owner can take a plan for it."},
 	{ErrPaymentMismatch, http.StatusUnprocessableEntity, CodePaymentMismatch, "The payment does not match the invoice's amount and currency."},
+	{ErrOfferEnded, http.StatusUnprocessableEntity, CodeOfferEnded, "This offer has ended."},
 }
 
 func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
@@ -102,14 +103,26 @@ type PlanView struct {
 	Status         string        `json:"status"`
 	SortOrder      int           `json:"sort_order"`
 	PackageCode    *string       `json:"package_code"`
-	CreatedAt      time.Time     `json:"created_at"`
-	UpdatedAt      time.Time     `json:"updated_at"`
-	RetiredAt      *time.Time    `json:"retired_at"`
+	// API 0.70.0: the plan's stable code, its category, what its price is
+	// per (null: a flat price) with the quantity that can be bought, and the
+	// last day it can be taken.
+	Code          *string    `json:"code"`
+	Category      string     `json:"category"`
+	CategoryLabel string     `json:"category_label"`
+	UnitLabel     *string    `json:"unit_label"`
+	MinUnits      int        `json:"min_units"`
+	MaxUnits      *int       `json:"max_units"`
+	OfferEndsOn   *string    `json:"offer_ends_on"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+	RetiredAt     *time.Time `json:"retired_at"`
 }
 
 // PlanViewOf builds the view of a plan.
 func PlanViewOf(p Plan) PlanView {
-	v := PlanView{ID: p.ID, Name: p.Name, Description: p.Description, SubscriberKind: p.SubscriberKind, EligibleRoles: append([]string{}, p.EligibleRoles...),
+	p.normalise()
+	v := PlanView{Code: optional(p.Code), Category: p.Category, CategoryLabel: CategoryLabel(p.Category), UnitLabel: optional(p.UnitLabel),
+		MinUnits: p.MinUnits, MaxUnits: p.MaxUnits, OfferEndsOn: offerDay(p.OfferEndsOn), ID: p.ID, Name: p.Name, Description: p.Description, SubscriberKind: p.SubscriberKind, EligibleRoles: append([]string{}, p.EligibleRoles...),
 		Features: []featureView{}, Benefits: append([]string{}, p.Benefits...), Prices: append([]Price{}, p.Prices...), Status: p.Status,
 		SortOrder: p.SortOrder, PackageCode: optional(p.PackageCode), CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, RetiredAt: p.RetiredAt}
 	for _, f := range p.Features {
@@ -148,6 +161,11 @@ type View struct {
 	MarketCode     string     `json:"market_code"`
 	CurrencyCode   string     `json:"currency_code"`
 	Amount         string     `json:"amount"`
+	// API 0.70.0: how many units were invoiced (1 for a flat price), what a
+	// unit is (null for a flat price) and the plan's category.
+	Quantity  int     `json:"quantity"`
+	UnitLabel *string `json:"unit_label"`
+	Category  string  `json:"category"`
 	// Founding: invoiced at the founding price (API 0.63.0).
 	Founding        bool         `json:"founding"`
 	RenewalOf       *uuid.UUID   `json:"renewal_of"`
@@ -182,7 +200,8 @@ func optional(s string) *string {
 
 // ViewOf builds the view of a subscription as of now.
 func ViewOf(x Subscription, now time.Time) View {
-	v := View{ID: x.ID, InvoiceNumber: x.InvoiceNumber, PlanID: x.PlanID, PlanName: x.PlanName, Period: x.Period, Status: x.EffectiveStatus(now),
+	x.normalise()
+	v := View{Quantity: x.Quantity, UnitLabel: optional(x.UnitLabel), Category: x.Category, ID: x.ID, InvoiceNumber: x.InvoiceNumber, PlanID: x.PlanID, PlanName: x.PlanName, Period: x.Period, Status: x.EffectiveStatus(now),
 		Subscriber: Subscriber{Kind: x.SubscriberKind, ID: x.SubscriberID, Name: x.SubscriberName}, OrganisationID: x.OrganisationID,
 		RequestedBy: personRef{ID: x.RequestedBy, Name: x.RequestedByName}, MarketCode: x.MarketCode, CurrencyCode: x.CurrencyCode, Amount: x.Amount, Founding: x.Founding,
 		RenewalOf: x.RenewalOf, StartsAt: x.StartsAt, EndsAt: x.EndsAt, ActivatedAt: x.ActivatedAt, RejectedAt: x.RejectedAt,
@@ -321,6 +340,9 @@ type subscriberView struct {
 	CanRenew   bool       `json:"can_renew"`
 	Usage      usageView  `json:"usage"`
 	History    []View     `json:"history"`
+	// Extras are the subscriptions outside the listing plans that wait for
+	// payment, run or start later (API 0.70.0).
+	Extras []View `json:"extras"`
 }
 
 // Mine handles GET /v1/me/subscriptions.
@@ -348,9 +370,12 @@ func (h *Handler) Mine(w http.ResponseWriter, r *http.Request) {
 	for _, st := range states {
 		sv := subscriberView{Subscriber: st.Subscriber, Current: view(st.Current), Upcoming: view(st.Upcoming), Pending: view(st.Pending),
 			CanRenew: st.CanRenew, Usage: usageView{ActiveListings: st.ActiveListings, MaxActiveListings: st.MaxActiveListings,
-				LimitEnforced: st.PackageCode != "", PackageCode: optional(st.PackageCode)}, History: []View{}}
+				LimitEnforced: st.PackageCode != "", PackageCode: optional(st.PackageCode)}, History: []View{}, Extras: []View{}}
 		for _, x := range st.History {
 			sv.History = append(sv.History, h.viewOf(x, now))
+		}
+		for _, x := range st.Extras {
+			sv.Extras = append(sv.Extras, h.viewOf(x, now))
 		}
 		out.Subscribers = append(out.Subscribers, sv)
 	}

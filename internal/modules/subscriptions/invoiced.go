@@ -45,7 +45,7 @@ func (s *Service) IssueRenewal(ctx context.Context, by Actor, renewsID uuid.UUID
 	}
 	now := s.now()
 	if !slices.Contains(Periods(), period) {
-		return Subscription{}, &ValidationError{Fields: map[string]string{"period": "must be QUARTERLY or YEARLY"}}
+		return Subscription{}, &ValidationError{Fields: map[string]string{"period": periodsMessage()}}
 	}
 	if _, ok := ParseAmount(amount); !ok {
 		return Subscription{}, &ValidationError{Fields: map[string]string{"amount": "must be a positive amount"}}
@@ -61,19 +61,9 @@ func (s *Service) IssueRenewal(ctx context.Context, by Actor, renewsID uuid.UUID
 	x := Subscription{ID: uuid.New(), InvoiceNumber: number, PlanID: cur.PlanID, PlanName: cur.PlanName, Period: period, Status: StatusPendingPayment,
 		SubscriberKind: cur.SubscriberKind, SubscriberID: cur.SubscriberID, SubscriberName: cur.SubscriberName, OrganisationID: cur.OrganisationID,
 		RequestedBy: cur.RequestedBy, RequestedByName: cur.RequestedByName, MarketCode: cur.MarketCode, CurrencyCode: cur.CurrencyCode, Amount: amount,
-		RenewalOf: &of, CreatedAt: now, UpdatedAt: now}
+		Quantity: cur.Quantity, UnitLabel: cur.UnitLabel, Category: cur.Category, RenewalOf: &of, CreatedAt: now, UpdatedAt: now}
 	ev := NewEvent(x.ID, ActionInvoiced, ActorAdmin, by.UserID, by.Name, "Renewal invoiced: "+strings.TrimSpace(invoiceNumber), now)
-	err = s.d.Store.CreateSubscription(ctx, x, ev, func(existing []Subscription) error {
-		for _, e := range existing {
-			switch {
-			case e.Status == StatusPendingPayment:
-				return ErrPendingExists
-			case e.Upcoming(now):
-				return ErrActiveExists
-			}
-		}
-		return nil
-	})
+	err = s.d.Store.CreateSubscription(ctx, x, ev, func(existing []Subscription) error { return conflict(existing, x, true, now) })
 	if err != nil {
 		return Subscription{}, err
 	}

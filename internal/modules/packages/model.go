@@ -206,6 +206,19 @@ type Assignment struct {
 	// SubscriptionID is the paid subscription an INVOICE assignment comes
 	// from (API 0.42.0; nil for ADMIN ones).
 	SubscriptionID *uuid.UUID
+	// ListingLimit is the number of listings the subscription paid for (API
+	// 0.70.0): it is read instead of the package's own limit. Nil: the
+	// package's limit.
+	ListingLimit *int
+}
+
+// limited returns the package as the assignment holds it: with the
+// assignment's own listing limit when it has one.
+func (a Assignment) limited(p Package) Package {
+	if a.ListingLimit != nil {
+		p.ListingLimit, p.Unlimited = *a.ListingLimit, false
+	}
+	return p
 }
 
 // InvoiceGrant is the package a paid subscription grants (API 0.42.0): the
@@ -224,6 +237,9 @@ type InvoiceGrant struct {
 	// Mirror is the plan the package mirrors (API 0.63.0): when the market
 	// has no package with PackageCode, it is created from it. Nil for none.
 	Mirror *Mirror
+	// ListingLimit is the number of listings paid for (a plan priced per
+	// property; API 0.70.0). Nil: the package's own limit.
+	ListingLimit *int
 }
 
 // InvoiceDates returns the assignment dates of a paid period [start, end):
@@ -240,7 +256,7 @@ func (g InvoiceGrant) assignment(pkg Package) Assignment {
 	id := g.SubscriptionID
 	ends := Day(g.EndsOn)
 	return Assignment{ID: uuid.New(), Account: g.Account, MarketCode: g.MarketCode, PackageID: pkg.ID, StartsOn: Day(g.StartsOn), EndsOn: &ends,
-		Source: SourceInvoice, Note: g.Label, AssignedByName: g.Label, CreatedAt: g.At.UTC(), SubscriptionID: &id}
+		Source: SourceInvoice, Note: g.Label, AssignedByName: g.Label, CreatedAt: g.At.UTC(), SubscriptionID: &id, ListingLimit: g.ListingLimit}
 }
 
 func (g InvoiceGrant) audit(a Assignment, pkg Package, replaced []Assignment) adminaudit.Event {

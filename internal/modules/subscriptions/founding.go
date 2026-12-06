@@ -251,8 +251,12 @@ func (h *Handler) Pricing(w http.ResponseWriter, r *http.Request) {
 		Founding FoundingView `json:"founding"`
 		Note     string       `json:"payment_note"`
 	}{Packages: []PlanView{}, Founding: founding, Note: PaymentInstructions}
+	now := h.now()
 	for _, plan := range plans {
-		out.Packages = append(out.Packages, PlanViewOf(plan))
+		// A plan whose offer has ended is no longer shown.
+		if plan.OfferOpen(now) {
+			out.Packages = append(out.Packages, PlanViewOf(plan))
+		}
 	}
 	w.Header().Set("Cache-Control", "public, max-age=60")
 	httpx.WriteJSON(w, http.StatusOK, out)

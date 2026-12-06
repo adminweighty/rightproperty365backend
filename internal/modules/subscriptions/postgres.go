@@ -69,19 +69,25 @@ func (s *PostgresStore) NextInvoiceNumber(ctx context.Context, year int) (string
 // ---------------------------------------------------------------------------
 
 const planColumns = `id, name, description, subscriber_kind, eligible_roles, features, benefits, status, sort_order, created_by,
-	created_at, updated_at, retired_at, COALESCE(package_code, '')`
+	created_at, updated_at, retired_at, COALESCE(package_code, ''), COALESCE(code, ''), category, unit_label, min_units, max_units, offer_ends_on`
 
 func scanPlan(row pgx.Row) (Plan, error) {
 	var p Plan
 	var features []byte
 	if err := row.Scan(&p.ID, &p.Name, &p.Description, &p.SubscriberKind, &p.EligibleRoles, &features, &p.Benefits, &p.Status,
-		&p.SortOrder, &p.CreatedBy, &p.CreatedAt, &p.UpdatedAt, &p.RetiredAt, &p.PackageCode); err != nil {
+		&p.SortOrder, &p.CreatedBy, &p.CreatedAt, &p.UpdatedAt, &p.RetiredAt, &p.PackageCode, &p.Code, &p.Category, &p.UnitLabel, &p.MinUnits,
+		&p.MaxUnits, &p.OfferEndsOn); err != nil {
 		return Plan{}, err
 	}
 	if err := json.Unmarshal(features, &p.Features); err != nil {
 		return Plan{}, fmt.Errorf("plan features: %w", err)
 	}
 	p.CreatedAt, p.UpdatedAt = p.CreatedAt.UTC(), p.UpdatedAt.UTC()
+	if p.OfferEndsOn != nil {
+		y, m, d := p.OfferEndsOn.Date()
+		day := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+		p.OfferEndsOn = &day
+	}
 	if p.RetiredAt != nil {
 		t := p.RetiredAt.UTC()
 		p.RetiredAt = &t
@@ -128,6 +134,7 @@ func writePlan(ctx context.Context, tx pgx.Tx, p Plan, insert bool) error {
 	if err != nil {
 		return err
 	}
+	p.normalise()
 	if insert {
 		_, err = tx.Exec(ctx, `
 			INSERT INTO subscription_plans (id, name, description, subscriber_kind, eligible_roles, features, benefits, status, sort_order,
@@ -144,6 +151,15 @@ func writePlan(ctx context.Context, tx pgx.Tx, p Plan, insert bool) error {
 			p.UpdatedAt, p.RetiredAt, p.PackageCode)
 	}
 	if err != nil {
+		return fmt.Errorf("save plan: %w", err)
+	}
+	// What API 0.70.0 added, on the row just written.
+	if _, err := tx.Exec(ctx, `UPDATE subscription_plans SET code = NULLIF($2::text, ''), category = $3, unit_label = $4, min_units = $5,
+		max_units = $6, offer_ends_on = $7::date WHERE id = $1`, p.ID, p.Code, p.Category, p.UnitLabel, p.MinUnits, p.MaxUnits, p.OfferEndsOn); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "subscription_plans_code_key" {
+			return &ValidationError{Fields: map[string]string{"code": "is already the code of another plan"}}
+		}
 		return fmt.Errorf("save plan: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM subscription_plan_prices WHERE plan_id = $1`, p.ID); err != nil {
@@ -249,7 +265,7 @@ const subColumns = `id, invoice_number, plan_id, plan_name, period, status, subs
 	requested_by, requested_by_name, market_code, currency_code, round(amount, 2)::text, renewal_of, starts_at, ends_at, activated_at,
 	payment_reference, round(payment_amount, 2)::text, to_char(payment_received_on, 'YYYY-MM-DD'), payment_note, payment_recorded_by,
 	payment_recorded_by_name, rejected_at, rejection_reason, cancelled_at, cancel_reason, COALESCE(cancelled_by_kind, ''), refund_due,
-	refund_note, expired_at, created_at, updated_at, payment_recorded_by_kind, payment_provider, founding`
+	refund_note, expired_at, created_at, updated_at, payment_recorded_by_kind, payment_provider, founding, quantity, category, unit_label`
 
 func scanSub(row pgx.Row) (Subscription, error) {
 	var x Subscription
@@ -260,7 +276,7 @@ func scanSub(row pgx.Row) (Subscription, error) {
 		&x.SubscriberName, &x.OrganisationID, &x.RequestedBy, &x.RequestedByName, &x.MarketCode, &x.CurrencyCode, &x.Amount, &x.RenewalOf,
 		&x.StartsAt, &x.EndsAt, &x.ActivatedAt, &payRef, &payAmount, &payOn, &payNote, &payBy, &payByName, &x.RejectedAt, &x.RejectionReason,
 		&x.CancelledAt, &x.CancelReason, &x.CancelledBy, &x.RefundDue, &x.RefundNote, &x.ExpiredAt, &x.CreatedAt, &x.UpdatedAt,
-		&payKind, &payProvider, &x.Founding); err != nil {
+		&payKind, &payProvider, &x.Founding, &x.Quantity, &x.Category, &x.UnitLabel); err != nil {
 		return Subscription{}, err
 	}
 	if payAmount != nil {
@@ -328,7 +344,13 @@ func cancelledBy(kind string) *string {
 
 // CreateSubscription implements Store.
 func (s *PostgresStore) CreateSubscription(ctx context.Context, x Subscription, ev Event, check func([]Subscription) error) error {
+	x.normalise()
 	return s.inTx(ctx, func(tx pgx.Tx) error {
+		// One request at a time per subscriber: the rows locked below do not
+		// stop two first requests (there is no row yet).
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "subscriber:"+x.SubscriberKind+":"+x.SubscriberID.String()); err != nil {
+			return fmt.Errorf("lock subscriber: %w", err)
+		}
 		rows, err := tx.Query(ctx, `SELECT `+subColumns+` FROM subscriptions WHERE subscriber_kind = $1 AND subscriber_id = $2
 			ORDER BY created_at DESC, id DESC FOR UPDATE`, x.SubscriberKind, x.SubscriberID)
 		if err != nil {
@@ -348,12 +370,12 @@ func (s *PostgresStore) CreateSubscription(ctx context.Context, x Subscription, 
 			INSERT INTO subscriptions (id, invoice_number, plan_id, plan_name, period, status, subscriber_kind, subscriber_id, subscriber_name,
 				organisation_id, requested_by, requested_by_name, market_code, currency_code, amount, renewal_of, starts_at, ends_at, activated_at,
 				payment_reference, payment_amount, payment_received_on, payment_note, payment_recorded_by, payment_recorded_by_name,
-				created_at, updated_at, founding)
+				created_at, updated_at, founding, quantity, category, unit_label)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::numeric, $16, $17, $18, $19, $20, $21::numeric,
-				$22::date, $23, $24, $25, $26, $27, $28)`,
+				$22::date, $23, $24, $25, $26, $27, $28, $29, $30, $31)`,
 			x.ID, x.InvoiceNumber, x.PlanID, x.PlanName, x.Period, x.Status, x.SubscriberKind, x.SubscriberID, x.SubscriberName,
 			x.OrganisationID, x.RequestedBy, x.RequestedByName, x.MarketCode, x.CurrencyCode, x.Amount, x.RenewalOf, x.StartsAt, x.EndsAt,
-			x.ActivatedAt, ref, amount, on, note, by, byName, x.CreatedAt, x.UpdatedAt, x.Founding); err != nil {
+			x.ActivatedAt, ref, amount, on, note, by, byName, x.CreatedAt, x.UpdatedAt, x.Founding, x.Quantity, x.Category, x.UnitLabel); err != nil {
 			var pgErr *pgconn.PgError
 			if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "subscriptions_one_pending_key" {
 				return ErrPendingExists

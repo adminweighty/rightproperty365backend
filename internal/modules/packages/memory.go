@@ -236,7 +236,7 @@ func (s *MemoryStore) resolveLocked(acct Account, market string, today time.Time
 		}
 	}
 	if out.Assignment != nil {
-		p := clonePackage(s.packages[out.Assignment.PackageID])
+		p := out.Assignment.limited(clonePackage(s.packages[out.Assignment.PackageID]))
 		out.Basis, out.Package = BasisAssigned, &p
 	} else {
 		for _, p := range s.packages {
@@ -248,7 +248,7 @@ func (s *MemoryStore) resolveLocked(acct Account, market string, today time.Time
 		}
 	}
 	if out.Scheduled != nil {
-		p := clonePackage(s.packages[out.Scheduled.PackageID])
+		p := out.Scheduled.limited(clonePackage(s.packages[out.Scheduled.PackageID]))
 		out.ScheduledPackage = &p
 	}
 	return out

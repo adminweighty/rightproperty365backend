@@ -195,7 +195,7 @@ func (s *Service) Create(ctx context.Context, a Admin, in DraftInput) (Invoice, 
 		period = cur.Period
 	}
 	if !slices.Contains(subscriptions.Periods(), period) {
-		fields["period"] = "must be QUARTERLY or YEARLY"
+		fields["period"] = "must be one of " + strings.Join(subscriptions.Periods(), ", ")
 	}
 	from := day(now)
 	if cur.EndsAt != nil && cur.EndsAt.After(now) {
@@ -272,7 +272,7 @@ func (s *Service) Update(ctx context.Context, a Admin, id uuid.UUID, in DraftInp
 		fields := map[string]string{}
 		if p := strings.ToUpper(strings.TrimSpace(in.Period)); p != "" && p != inv.Period {
 			if !slices.Contains(subscriptions.Periods(), p) {
-				fields["period"] = "must be QUARTERLY or YEARLY"
+				fields["period"] = "must be one of " + strings.Join(subscriptions.Periods(), ", ")
 			} else {
 				inv.Period, inv.ServiceTo = p, day(subscriptions.End(p, inv.ServiceFrom))
 			}

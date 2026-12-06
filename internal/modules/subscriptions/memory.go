@@ -88,6 +88,15 @@ func (s *MemoryStore) emit(eventType string, id uuid.UUID, at time.Time) {
 }
 
 func clonePlan(p Plan) Plan {
+	p.normalise()
+	if p.MaxUnits != nil {
+		n := *p.MaxUnits
+		p.MaxUnits = &n
+	}
+	if p.OfferEndsOn != nil {
+		t := *p.OfferEndsOn
+		p.OfferEndsOn = &t
+	}
 	p.EligibleRoles = append([]string{}, p.EligibleRoles...)
 	p.Benefits = append([]string{}, p.Benefits...)
 	p.Prices = append([]Price{}, p.Prices...)
@@ -104,6 +113,7 @@ func clonePlan(p Plan) Plan {
 }
 
 func cloneSub(x Subscription) Subscription {
+	x.normalise()
 	if x.Payment != nil {
 		p := *x.Payment
 		x.Payment = &p
@@ -216,7 +226,7 @@ func (s *MemoryStore) CreateSubscription(_ context.Context, x Subscription, ev E
 		}
 	}
 	for _, e := range existing {
-		if e.Status == StatusPendingPayment {
+		if e.Status == StatusPendingPayment && e.PlanID == x.PlanID {
 			return ErrPendingExists
 		}
 	}
