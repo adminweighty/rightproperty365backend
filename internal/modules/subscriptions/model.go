@@ -209,13 +209,16 @@ const (
 	EventRejected  = "SUBSCRIPTION_REJECTED"
 	EventCancelled = "SUBSCRIPTION_CANCELLED"
 	EventExpired   = "SUBSCRIPTION_EXPIRED"
+	// EventEndingSoon is the one reminder before an ACTIVE subscription
+	// with no renewal ends (API 0.75.0).
+	EventEndingSoon = "SUBSCRIPTION_ENDING_SOON"
 
 	AggregateSubscription = "subscription"
 )
 
 // EventTypes lists the outbox events of this module.
 func EventTypes() []string {
-	return []string{EventRequested, EventActivated, EventRejected, EventCancelled, EventExpired}
+	return []string{EventRequested, EventActivated, EventRejected, EventCancelled, EventExpired, EventEndingSoon}
 }
 
 // Plan feature codes. A limit of nil means unlimited.
@@ -678,6 +681,17 @@ type Store interface {
 	// ExpireDue marks every ACTIVE subscription whose end is at or before
 	// now EXPIRED, with its history entry and outbox event, and returns them.
 	ExpireDue(ctx context.Context, now time.Time) ([]Subscription, error)
+	// NotifyEnding marks, once, every ACTIVE subscription that ends after
+	// now and by until and has no renewal (waiting for payment or active),
+	// writes EventEndingSoon for each and returns them.
+	NotifyEnding(ctx context.Context, now, until time.Time) ([]Subscription, error)
+	// RenewalDue returns the ACTIVE subscriptions with a period (not
+	// one-off) that end after now and by until, have no renewal and were
+	// not handled by MarkRenewalDrafted yet.
+	RenewalDue(ctx context.Context, now, until time.Time) ([]Subscription, error)
+	// MarkRenewalDrafted records that the automatic renewal invoice of a
+	// subscription was drafted or deliberately skipped: it is not tried again.
+	MarkRenewalDrafted(ctx context.Context, id uuid.UUID, at time.Time) error
 	// ActiveListings counts the subscriber's published, unexpired listings:
 	// an organisation's, or a person's own (direct owner or assigned agent).
 	ActiveListings(ctx context.Context, kind string, subscriberID uuid.UUID, now time.Time) (int, error)

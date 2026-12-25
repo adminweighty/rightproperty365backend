@@ -990,7 +990,8 @@ func (h *Handlers) build(ctx context.Context, ev outbox.Event) ([]plan, error) {
 			return nil, err
 		}
 
-	case subscriptions.EventRequested, subscriptions.EventActivated, subscriptions.EventRejected, subscriptions.EventCancelled, subscriptions.EventExpired:
+	case subscriptions.EventRequested, subscriptions.EventActivated, subscriptions.EventRejected, subscriptions.EventCancelled, subscriptions.EventExpired,
+		subscriptions.EventEndingSoon:
 		if err := h.subscriptionNotes(ctx, ev, add); err != nil {
 			return nil, err
 		}

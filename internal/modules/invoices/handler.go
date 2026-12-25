@@ -227,19 +227,22 @@ func Actions(inv Invoice) []string {
 // AdminDetail is GET /v1/admin/invoices/{id}.
 type AdminDetail struct {
 	InvoiceView
-	CreatedByName string        `json:"created_by_name"`
-	SendCount     int           `json:"send_count"`
-	LastSentAt    *time.Time    `json:"last_sent_at"`
-	Payments      []PaymentView `json:"payments"`
-	CreditNotes   []CreditNote  `json:"credit_notes"`
-	Events        []EventView   `json:"events"`
+	CreatedByName string `json:"created_by_name"`
+	// Automatic: drafted by the scheduled renewals, not by a person (API 0.75.0).
+	Automatic   bool          `json:"automatic"`
+	SendCount   int           `json:"send_count"`
+	LastSentAt  *time.Time    `json:"last_sent_at"`
+	Payments    []PaymentView `json:"payments"`
+	CreditNotes []CreditNote  `json:"credit_notes"`
+	Events      []EventView   `json:"events"`
 	// Actions: edit, issue, discard, record_payment, resend, credit_note,
 	// void, dispute, resolve_dispute, reissue (empty for read-only roles).
 	Actions []string `json:"actions"`
 }
 
 func adminDetail(d Detail, canDecide bool) AdminDetail {
-	v := AdminDetail{InvoiceView: View(d.Invoice), CreatedByName: d.Invoice.CreatedByName, SendCount: d.Invoice.SendCount,
+	v := AdminDetail{InvoiceView: View(d.Invoice), CreatedByName: d.Invoice.CreatedByName,
+		Automatic: d.Invoice.CreatedBy == nil && d.Invoice.CreatedByName == Automatic.Name, SendCount: d.Invoice.SendCount,
 		LastSentAt: d.Invoice.LastSentAt, Payments: paymentViews(d.Payments), CreditNotes: d.Credits, Events: []EventView{}, Actions: []string{}}
 	if v.CreditNotes == nil {
 		v.CreditNotes = []CreditNote{}

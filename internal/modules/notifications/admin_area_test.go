@@ -2,6 +2,8 @@ package notifications
 
 import (
 	"context"
+	"encoding/json"
+	"rightproperty365.com/backend/internal/modules/packages"
 	"strings"
 	"testing"
 	"time"
@@ -88,6 +90,7 @@ func TestSubscriptionEmails(t *testing.T) {
 	for _, t2 := range []struct{ event, template string }{
 		{subscriptions.EventActivated, "subscription-activated"}, {subscriptions.EventCancelled, "subscription-cancelled"},
 		{subscriptions.EventRejected, "subscription-rejected"}, {subscriptions.EventExpired, "subscription-expired"},
+		{subscriptions.EventEndingSoon, "subscription-ending-soon"},
 	} {
 		if err := f.handle(ev(t2.event)); err != nil {
 			t.Fatal(err)
@@ -98,5 +101,30 @@ func TestSubscriptionEmails(t *testing.T) {
 	}
 	if !strings.Contains(f.sender.byKind("subscription-activated")[0].Text, "Ends: 14 February 2027") {
 		t.Fatalf("activation email:\n%s", f.sender.byKind("subscription-activated")[0].Text)
+	}
+}
+
+// An account over its package's limit is told when the grace starts and when
+// listings are hidden.
+func TestPackageOverLimitEmails(t *testing.T) {
+	f := newFixture(t)
+	now := time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC)
+	payload, err := json.Marshal(packages.OverQuotaPayload{AccountKind: packages.KindDirectOwner, AccountID: identity.SeedAgentUserID, Market: "ZW",
+		PackageName: "Starter", Limit: 5, Live: 8, OverBy: 3, GraceEndsAt: now.AddDate(0, 0, 14)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, t2 := range []struct{ event, template, want string }{
+		{packages.EventOverQuotaStarted, "package-over-limit", "Hidden from: 8 January 2027"},
+		{packages.EventOverQuotaEnforced, "package-listings-hidden", "Hidden now: 3"},
+	} {
+		if err := f.handle(outbox.Event{ID: uuid.New(), Type: t2.event, AggregateType: packages.AggregateListingAccount, AggregateID: identity.SeedAgentUserID,
+			Payload: payload, CreatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+		mails := f.sender.byKind(t2.template)
+		if len(mails) != 1 || mails[0].To != identity.SeedAgentEmail || !strings.Contains(mails[0].Text, t2.want) || !strings.Contains(mails[0].Text, "Starter") {
+			t.Fatalf("%s emails: %q\n%v", t2.template, recipients(mails), mails)
+		}
 	}
 }

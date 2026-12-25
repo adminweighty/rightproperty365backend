@@ -551,10 +551,12 @@ func TestQuotaGraceRule(t *testing.T) {
 	e.assign(admin, estates, small.ID)
 	after := decode[accountUsageBody](t, e.get("/v1/agent/"+estates+"/package", tendai)).market(t, "ZW")
 	if !after.OverLimit || after.OverBy != 1 || after.Used != before.Used || *after.Remaining != 0 || after.GraceUntil == nil ||
-		!after.GraceUntil.After(e.now) || !strings.Contains(after.Message, "stay live") {
+		!after.GraceUntil.After(e.now) || !strings.Contains(after.Message, "Nothing is deleted") ||
+		!strings.Contains(after.Message, "still over the limit on "+e.now.AddDate(0, 0, 14).Format("2006-01-02")) {
 		t.Fatalf("over the limit: %+v", after)
 	}
-	// The listings already live stay live.
+	// The listings already live stay live for the grace period (the worker
+	// hides the ones over the limit when it ends: packages.SweepOverQuota).
 	if pub := decode[struct {
 		Total int `json:"total"`
 	}](t, e.get("/v1/listings?page_size=48")); pub.Total == 0 {

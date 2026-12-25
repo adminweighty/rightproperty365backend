@@ -150,6 +150,17 @@ type Config struct {
 	// or was downgraded) keeps every listing public before the ones over
 	// the limit are hidden. Default 14; "off" (-1 here) never hides.
 	PackageGraceDays int
+
+	// Scheduled renewals (API 0.75.0, BR-015). RenewalInvoiceDays is
+	// RENEWAL_INVOICE_DAYS: how long before a subscription ends its renewal
+	// invoice is drafted for the finance administrators (default 14, 0 or
+	// "off": never). RenewalInvoiceAutoIssue is RENEWAL_INVOICE_AUTO_ISSUE:
+	// issue the draft at once instead of waiting for a review (default
+	// false). SubscriptionReminderDays is SUBSCRIPTION_REMINDER_DAYS: how
+	// long before the end the subscriber is reminded (default 7, 0 or "off").
+	RenewalInvoiceDays       int
+	RenewalInvoiceAutoIssue  bool
+	SubscriptionReminderDays int
 	// AdminMFARequired is ADMIN_MFA_REQUIRED: administrators without an
 	// authenticator app get enrolment-only sessions. Default true in
 	// production, false in development and staging.
@@ -565,6 +576,31 @@ func FromLookup(get func(string) string) (Config, error) {
 			errs = append(errs, errors.New("PACKAGE_GRACE_DAYS must be a whole number from 0 to 365, or off"))
 		} else {
 			cfg.PackageGraceDays = n
+		}
+	}
+	days := func(key string, def int) int {
+		raw := strings.ToLower(val(key, ""))
+		if raw == "" {
+			return def
+		}
+		if raw == "off" {
+			return 0
+		}
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 || n > 90 {
+			errs = append(errs, errors.New(key+" must be a whole number from 0 to 90, or off"))
+			return def
+		}
+		return n
+	}
+	cfg.RenewalInvoiceDays = days("RENEWAL_INVOICE_DAYS", 14)
+	cfg.SubscriptionReminderDays = days("SUBSCRIPTION_REMINDER_DAYS", 7)
+	if raw := val("RENEWAL_INVOICE_AUTO_ISSUE", ""); raw != "" {
+		v, err := strconv.ParseBool(raw)
+		if err != nil {
+			errs = append(errs, errors.New("RENEWAL_INVOICE_AUTO_ISSUE must be true or false"))
+		} else {
+			cfg.RenewalInvoiceAutoIssue = v
 		}
 	}
 	if raw := val("LISTING_AUTO_APPROVE", ""); raw != "" {

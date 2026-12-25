@@ -87,6 +87,26 @@ func AdminOf(p *auth.Principal) Admin { return Admin{UserID: p.UserID, Name: p.N
 
 func (a Admin) sub() subscriptions.Actor { return subscriptions.Actor{UserID: a.UserID, Name: a.Name} }
 
+// Automatic is the actor of the scheduled renewals (API 0.75.0): no person.
+var Automatic = Admin{Name: "RightProperty365 (automatic)"}
+
+// ref is the administrator's id for a column, nil for Automatic.
+func (a Admin) ref() *uuid.UUID {
+	if a.UserID == uuid.Nil {
+		return nil
+	}
+	id := a.UserID
+	return &id
+}
+
+// actor is the history's actor type: ADMIN, or SYSTEM for Automatic.
+func (a Admin) actor() string {
+	if a.UserID == uuid.Nil {
+		return ActorSystem
+	}
+	return ActorAdmin
+}
+
 func label(inv Invoice) string {
 	if inv.Number != "" {
 		return inv.Number
@@ -205,14 +225,14 @@ func (s *Service) Create(ctx context.Context, a Admin, in DraftInput) (Invoice, 
 		SubscriberID: cur.SubscriberID, OrganisationID: cur.OrganisationID, PayerName: cur.SubscriberName, RenewsSubscriptionID: cur.ID,
 		PlanID: cur.PlanID, PlanName: cur.PlanName, Period: period, ServiceFrom: from, ServiceTo: day(subscriptions.End(period, from)),
 		DueOn: day(now).AddDate(0, 0, DefaultDueDays), Terms: DefaultTerms, AmountPaid: "0.00", AmountCredited: "0.00",
-		CreatedBy: &a.UserID, CreatedByName: a.Name, CreatedAt: now, UpdatedAt: now}
+		CreatedBy: a.ref(), CreatedByName: a.Name, CreatedAt: now, UpdatedAt: now}
 	if err := s.draftFields(ctx, &inv, in, fields, now); err != nil {
 		return Invoice{}, err
 	}
 	if len(fields) > 0 {
 		return Invoice{}, &ValidationError{Fields: fields}
 	}
-	ev := NewEvent(inv.ID, ActionCreated, ActorAdmin, a.UserID, a.Name, "Renewal of "+cur.InvoiceNumber, now)
+	ev := NewEvent(inv.ID, ActionCreated, a.actor(), a.UserID, a.Name, "Renewal of "+cur.InvoiceNumber, now)
 	if err := s.d.Store.Create(ctx, inv, ev, audit(a, AuditCreated, inv, "", nil, map[string]any{"total": inv.Total, "currency_code": inv.CurrencyCode}, now)); err != nil {
 		return Invoice{}, err
 	}
@@ -346,10 +366,10 @@ func (s *Service) Issue(ctx context.Context, a Admin, id uuid.UUID) (Invoice, er
 		x.Subtotal, x.Tax, x.Total = inv.Subtotal, inv.Tax, inv.Total
 		today := day(now)
 		subID := sub.ID
-		x.Status, x.SubscriptionID, x.IssueOn, x.IssuedBy = StatusIssued, &subID, &today, &a.UserID
+		x.Status, x.SubscriptionID, x.IssueOn, x.IssuedBy = StatusIssued, &subID, &today, a.ref()
 		x.SentAt, x.LastSentAt, x.SendCount, x.UpdatedAt = &now, &now, 1, now
 		return Change{Number: true,
-			Events: []Event{NewEvent(x.ID, ActionIssued, ActorAdmin, a.UserID, a.Name, "Subscription "+sub.InvoiceNumber, now)},
+			Events: []Event{NewEvent(x.ID, ActionIssued, a.actor(), a.UserID, a.Name, "Subscription "+sub.InvoiceNumber, now)},
 			Audit: []adminaudit.Event{audit(a, AuditIssued, *x, "", map[string]any{"status": StatusDraft},
 				map[string]any{"status": StatusIssued, "total": x.Total, "currency_code": x.CurrencyCode, "subscription": sub.InvoiceNumber}, now)},
 			Outbox: []OutboxEvent{sentPayload(*x, ActionIssued, now)}}, nil
@@ -756,6 +776,67 @@ func (s *Service) Sweep(ctx context.Context) (int, error) {
 		}
 	}
 	return n, nil
+}
+
+// DefaultRenewalDays is how long before a subscription ends its renewal
+// invoice is drafted (RENEWAL_INVOICE_DAYS).
+const DefaultRenewalDays = 14
+
+// RenewalResult is what one DraftRenewals run did.
+type RenewalResult struct{ Drafted, Issued, Skipped int }
+
+// DraftRenewals drafts the renewal invoice of every ACTIVE subscription
+// that ends within days, has a period, has no renewal and no invoice yet
+// (API 0.75.0, BR-015). A finance administrator reviews and issues the
+// draft; with autoIssue it is issued (numbered and emailed) at once, and
+// stays a draft when that is refused. Each subscription is handled once: a
+// draft an administrator discards is not drafted again.
+func (s *Service) DraftRenewals(ctx context.Context, days int, autoIssue bool) (RenewalResult, error) {
+	var out RenewalResult
+	if days <= 0 {
+		return out, nil
+	}
+	now := s.now()
+	subs := s.d.Subscriptions.Store()
+	due, err := subs.RenewalDue(ctx, now, now.AddDate(0, 0, days))
+	if err != nil {
+		return out, err
+	}
+	for _, cur := range due {
+		id := cur.ID
+		_, existing, err := s.d.Store.List(ctx, Filter{RenewsSubscription: &id, Limit: 1})
+		if err != nil {
+			return out, err
+		}
+		var inv Invoice
+		if existing == 0 {
+			inv, err = s.Create(ctx, Automatic, DraftInput{RenewsSubscriptionID: id.String()})
+		}
+		var invalid *ValidationError
+		switch {
+		case existing > 0:
+			out.Skipped++ // an administrator already invoiced it
+		case errors.Is(err, ErrPriceMissing), errors.Is(err, ErrNotInvoiceable), errors.As(err, &invalid):
+			out.Skipped++
+			s.d.Logger.WarnContext(ctx, "renewal invoice not drafted", slog.String("subscription_id", id.String()), slog.String("reason", err.Error()))
+		case err != nil:
+			return out, err
+		default:
+			out.Drafted++
+		}
+		if err := subs.MarkRenewalDrafted(ctx, id, now); err != nil {
+			return out, err
+		}
+		if inv.ID == uuid.Nil || !autoIssue {
+			continue
+		}
+		if _, err := s.Issue(ctx, Automatic, inv.ID); err != nil {
+			s.d.Logger.WarnContext(ctx, "renewal invoice left as a draft", slog.String("invoice_id", inv.ID.String()), slog.String("reason", err.Error()))
+			continue
+		}
+		out.Issued++
+	}
+	return out, nil
 }
 
 // Settle is the handler of SUBSCRIPTION_ACTIVATED: when the activated

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: RightProperty365 API
-  version: 0.74.0
+  version: 0.75.0
   summary: Global property marketplace API (every country; Zimbabwe and the United Kingdom first).
   description: |
     Versioned REST API for RightProperty365.
@@ -15,6 +15,16 @@ info:
       returned as `trace_id` in error bodies.
     - Timestamps are RFC 3339 in UTC.
     - Request bodies must be `application/json`, at most 64 KB, and must not contain unknown fields.
+
+    Scheduled renewals (new in 0.75.0)
+    - The worker drafts the renewal invoice of every active subscription with a period
+      `RENEWAL_INVOICE_DAYS` (14) before it ends, once, unless something already renews it or
+      an administrator already invoiced it. The draft is an ordinary DRAFT in
+      `GET /v1/admin/invoices` with `created_by_name` "RightProperty365 (automatic)" and, on its
+      detail, `automatic: true`; a finance administrator reviews, edits, issues or discards it.
+      With `RENEWAL_INVOICE_AUTO_ISSUE=true` it is issued (numbered and emailed) at once.
+    - `SUBSCRIPTION_REMINDER_DAYS` (7) before an active subscription with no renewal ends, the
+      person who asked for it gets one "ends soon" email. No routes changed.
 
     Over a listing package's limit: a grace period, then listings are hidden (new in 0.74.0)
     - An account is over its limit only when the limit dropped (its package ended or was

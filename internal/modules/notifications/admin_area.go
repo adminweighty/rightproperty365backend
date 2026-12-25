@@ -61,11 +61,12 @@ func periodText(period string) string {
 }
 
 var subscriptionTemplates = map[string]struct{ template, status string }{
-	subscriptions.EventRequested: {"subscription-invoice", "Waiting for payment"},
-	subscriptions.EventActivated: {"subscription-activated", "Active"},
-	subscriptions.EventRejected:  {"subscription-rejected", "Not approved"},
-	subscriptions.EventCancelled: {"subscription-cancelled", "Cancelled"},
-	subscriptions.EventExpired:   {"subscription-expired", "Ended"},
+	subscriptions.EventRequested:  {"subscription-invoice", "Waiting for payment"},
+	subscriptions.EventActivated:  {"subscription-activated", "Active"},
+	subscriptions.EventRejected:   {"subscription-rejected", "Not approved"},
+	subscriptions.EventCancelled:  {"subscription-cancelled", "Cancelled"},
+	subscriptions.EventExpired:    {"subscription-expired", "Ended"},
+	subscriptions.EventEndingSoon: {"subscription-ending-soon", "Active"},
 }
 
 // accountNotes builds the suspension and reactivation emails (to the account).
@@ -134,6 +135,13 @@ func (h *Handlers) subscriptionNotes(ctx context.Context, ev outbox.Event, add f
 		if x.EndsAt != nil {
 			d.ExpiresOn = *x.EndsAt
 		}
+	case subscriptions.EventEndingSoon:
+		// Nothing to say once it has ended, been cancelled or been renewed.
+		if x.Status != subscriptions.StatusActive || x.EndsAt == nil || !x.EndsAt.After(d.When) {
+			return nil
+		}
+		d.ExpiresOn = *x.EndsAt
+		d.Days = int(x.EndsAt.Sub(d.When).Hours()+23) / 24
 	}
 	return add(t.template, "requester", user.Person, d)
 }

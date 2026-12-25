@@ -93,3 +93,33 @@ func RegisterInvoiceSettlement(d *outbox.Dispatcher, svc *invoices.Service) {
 		return svc.RefundCancelled(ctx, subscriptionID(ev))
 	}))
 }
+
+// RunRenewalSweeps runs the scheduled renewals (API 0.75.0, BR-015) at start
+// and then every invoices.SweepInterval until ctx ends: the renewal invoice
+// of a subscription that ends within invoiceDays is drafted (and issued at
+// once with autoIssue), and a subscription that ends within reminderDays
+// with no renewal gets its one "ends soon" email. 0 days switches a part off.
+func RunRenewalSweeps(ctx context.Context, svc *invoices.Service, subs *subscriptions.Service, invoiceDays int, autoIssue bool, reminderDays int, logger *slog.Logger) {
+	ticker := time.NewTicker(invoices.SweepInterval)
+	defer ticker.Stop()
+	for {
+		start := time.Now()
+		r, err := svc.DraftRenewals(ctx, invoiceDays, autoIssue)
+		reminded := 0
+		if err == nil {
+			reminded, err = subs.RemindEnding(ctx, reminderDays)
+		}
+		sweepDone("renewals", start, err)
+		if err != nil {
+			logger.ErrorContext(ctx, "renewal sweep failed", slog.String("error", err.Error()))
+		} else if r.Drafted+r.Issued+r.Skipped+reminded > 0 {
+			logger.InfoContext(ctx, "renewal sweep", slog.Int("drafted", r.Drafted), slog.Int("issued", r.Issued), slog.Int("skipped", r.Skipped),
+				slog.Int("reminded", reminded))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}

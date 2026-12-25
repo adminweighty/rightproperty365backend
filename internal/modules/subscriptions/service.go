@@ -1175,6 +1175,17 @@ func (s *Service) Cancel(ctx context.Context, p *auth.Principal, id uuid.UUID, i
 	return s.Get(ctx, id)
 }
 
+// RemindEnding sends the one "ends soon" reminder to every ACTIVE
+// subscription that ends within days and has no renewal (API 0.75.0).
+func (s *Service) RemindEnding(ctx context.Context, days int) (int, error) {
+	if days <= 0 {
+		return 0, nil
+	}
+	now := s.now()
+	told, err := s.d.Store.NotifyEnding(ctx, now, now.AddDate(0, 0, days))
+	return len(told), err
+}
+
 // Sweep records the expiry of every ACTIVE subscription whose end has passed.
 func (s *Service) Sweep(ctx context.Context) (int, error) {
 	expired, err := s.d.Store.ExpireDue(ctx, s.now())

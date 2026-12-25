@@ -1,0 +1,14 @@
+{{define "subject"}}Your {{.PlanName}} subscription ends on {{date .ExpiresOn}}{{end}}
+{{define "heading"}}Your subscription ends soon{{end}}
+{{define "button"}}Open your subscriptions{{end}}
+{{define "why"}}You are receiving this because a RightProperty365 subscription of yours ends soon.{{end}}
+{{define "body"}}{{if .Name}}Hello {{.Name}},{{else}}Hello,{{end}}
+
+Your {{.PlanName}} subscription ends in {{.Days}} {{if eq .Days 1}}day{{else}}days{{end}} and nothing renews it yet. When it ends, what the plan gives you stops.
+
+Invoice: {{.InvoiceNumber}}
+Plan: {{.PlanName}}
+Status: {{.StatusText}}
+Ends: {{date .ExpiresOn}}
+
+To keep it, renew it from your subscriptions before that date. If a renewal invoice has been sent to you, paying it is all that is needed. Nothing is charged automatically.{{end}}

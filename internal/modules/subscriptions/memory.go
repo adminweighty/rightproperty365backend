@@ -22,9 +22,13 @@ type MemoryStore struct {
 	subs   map[uuid.UUID]Subscription
 	events []Event
 	seq    int
-	outbox []outbox.Event
-	sink   outbox.Sink
-	audit  *adminaudit.MemoryLog
+	// endingNotified and renewalDrafted: the once-only marks of the
+	// scheduled renewals (API 0.75.0).
+	endingNotified map[uuid.UUID]bool
+	renewalDrafted map[uuid.UUID]bool
+	outbox         []outbox.Event
+	sink           outbox.Sink
+	audit          *adminaudit.MemoryLog
 	// activeListings counts a subscriber's public listings (nil: 0).
 	activeListings func(kind string, subscriberID uuid.UUID, now time.Time) int
 	// entitle applies a change's Entitlement (nil: ignored).
@@ -401,4 +405,64 @@ func (s *MemoryStore) CancelForDeletedUser(userID uuid.UUID, at time.Time) int {
 		n++
 	}
 	return n
+}
+
+// endsWithin reports whether x is ACTIVE, ends after now and by until, and
+// nothing renews it yet. The caller holds the lock.
+func (s *MemoryStore) endsWithin(x Subscription, now, until time.Time) bool {
+	if x.Status != StatusActive || x.EndsAt == nil || !x.EndsAt.After(now) || x.EndsAt.After(until) {
+		return false
+	}
+	for _, r := range s.subs {
+		if r.RenewalOf != nil && *r.RenewalOf == x.ID && (r.Status == StatusPendingPayment || r.Status == StatusActive) {
+			return false
+		}
+	}
+	return true
+}
+
+// NotifyEnding implements Store.
+func (s *MemoryStore) NotifyEnding(_ context.Context, now, until time.Time) ([]Subscription, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.endingNotified == nil {
+		s.endingNotified = map[uuid.UUID]bool{}
+	}
+	var out []Subscription
+	for id, x := range s.subs {
+		if s.endingNotified[id] || !s.endsWithin(x, now, until) {
+			continue
+		}
+		s.endingNotified[id] = true
+		s.emit(EventEndingSoon, id, now)
+		out = append(out, cloneSub(x))
+	}
+	newestFirst(out)
+	return out, nil
+}
+
+// RenewalDue implements Store.
+func (s *MemoryStore) RenewalDue(_ context.Context, now, until time.Time) ([]Subscription, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Subscription
+	for id, x := range s.subs {
+		if s.renewalDrafted[id] || x.Period == PeriodOneOff || !s.endsWithin(x, now, until) {
+			continue
+		}
+		out = append(out, cloneSub(x))
+	}
+	newestFirst(out)
+	return out, nil
+}
+
+// MarkRenewalDrafted implements Store.
+func (s *MemoryStore) MarkRenewalDrafted(_ context.Context, id uuid.UUID, _ time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.renewalDrafted == nil {
+		s.renewalDrafted = map[uuid.UUID]bool{}
+	}
+	s.renewalDrafted[id] = true
+	return nil
 }

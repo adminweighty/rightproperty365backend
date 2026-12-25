@@ -589,3 +589,55 @@ func (s *PostgresStore) ActiveListings(ctx context.Context, kind string, subscri
 	}
 	return n, nil
 }
+
+// noRenewal is true for a subscription nothing renews yet.
+const noRenewal = `NOT EXISTS (SELECT 1 FROM subscriptions r WHERE r.renewal_of = subscriptions.id AND r.status IN ('PENDING_PAYMENT', 'ACTIVE'))`
+
+// NotifyEnding implements Store.
+func (s *PostgresStore) NotifyEnding(ctx context.Context, now, until time.Time) ([]Subscription, error) {
+	var out []Subscription
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			UPDATE subscriptions SET ending_notified_at = $1
+			WHERE id IN (SELECT id FROM subscriptions WHERE status = 'ACTIVE' AND ends_at > $1 AND ends_at <= $2
+			               AND ending_notified_at IS NULL AND `+noRenewal+` FOR UPDATE SKIP LOCKED)
+			RETURNING `+subColumns, now, until)
+		if err != nil {
+			return fmt.Errorf("subscriptions ending soon: %w", err)
+		}
+		out, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (Subscription, error) { return scanSub(row) })
+		if err != nil {
+			return fmt.Errorf("subscriptions ending soon: %w", err)
+		}
+		for _, x := range out {
+			if err := insertOutbox(ctx, tx, EventEndingSoon, x.ID, now); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+// RenewalDue implements Store.
+func (s *PostgresStore) RenewalDue(ctx context.Context, now, until time.Time) ([]Subscription, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+subColumns+` FROM subscriptions
+		WHERE status = 'ACTIVE' AND ends_at > $1 AND ends_at <= $2 AND renewal_drafted_at IS NULL AND period <> 'ONE_OFF' AND `+noRenewal+`
+		ORDER BY ends_at, id`, now, until)
+	if err != nil {
+		return nil, fmt.Errorf("renewals due: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Subscription, error) { return scanSub(row) })
+	if err != nil {
+		return nil, fmt.Errorf("renewals due: %w", err)
+	}
+	return out, nil
+}
+
+// MarkRenewalDrafted implements Store.
+func (s *PostgresStore) MarkRenewalDrafted(ctx context.Context, id uuid.UUID, at time.Time) error {
+	if _, err := s.pool.Exec(ctx, `UPDATE subscriptions SET renewal_drafted_at = $2 WHERE id = $1 AND renewal_drafted_at IS NULL`, id, at); err != nil {
+		return fmt.Errorf("mark renewal drafted: %w", err)
+	}
+	return nil
+}

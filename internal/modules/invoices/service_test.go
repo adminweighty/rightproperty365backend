@@ -136,6 +136,94 @@ func (r *rig) payments(id uuid.UUID) []Payment {
 func invoiceContract(t *testing.T, newRig func(t *testing.T) *rig) {
 	ctx := context.Background()
 
+	t.Run("scheduled renewals", func(t *testing.T) {
+		r := newRig(t)
+		cur, manual, discarded := r.activeSubscription(r.user()), r.activeSubscription(r.user()), r.activeSubscription(r.user())
+		of := func(id uuid.UUID) []Invoice {
+			t.Helper()
+			list, _, err := r.store.List(ctx, Filter{RenewsSubscription: &id, Limit: 10})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return list
+		}
+		// Too early: nothing is drafted.
+		if _, err := r.svc.DraftRenewals(ctx, 14, false); err != nil {
+			t.Fatal(err)
+		}
+		if len(of(cur.ID)) != 0 {
+			t.Fatal("drafted before the window")
+		}
+		// An administrator already invoiced one of them by hand.
+		if _, err := r.svc.Create(ctx, r.admin, DraftInput{RenewsSubscriptionID: manual.ID.String()}); err != nil {
+			t.Fatal(err)
+		}
+		r.now = cur.EndsAt.AddDate(0, 0, -10)
+		if _, err := r.svc.DraftRenewals(ctx, 0, false); err != nil || len(of(cur.ID)) != 0 {
+			t.Fatalf("switched off: %v", err)
+		}
+		res, err := r.svc.DraftRenewals(ctx, 14, false)
+		if err != nil || res.Drafted < 2 || res.Skipped < 1 || res.Issued != 0 {
+			t.Fatalf("first run: %+v %v", res, err)
+		}
+		drafts := of(cur.ID)
+		if len(drafts) != 1 || drafts[0].Status != StatusDraft || drafts[0].CreatedBy != nil || drafts[0].CreatedByName != Automatic.Name ||
+			drafts[0].Total != "30.00" || !drafts[0].ServiceFrom.Equal(day(*cur.EndsAt)) {
+			t.Fatalf("automatic draft: %+v", drafts)
+		}
+		if len(of(manual.ID)) != 1 {
+			t.Fatal("a second invoice was drafted for a subscription invoiced by hand")
+		}
+		// Once only, even after the draft is discarded.
+		if err := r.svc.Discard(ctx, r.admin, of(discarded.ID)[0].ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.svc.DraftRenewals(ctx, 14, false); err != nil {
+			t.Fatal(err)
+		}
+		if len(of(cur.ID)) != 1 || len(of(discarded.ID)) != 0 {
+			t.Fatalf("second run: %d and %d", len(of(cur.ID)), len(of(discarded.ID)))
+		}
+		// The administrator issues the automatic draft like any other.
+		if issued, err := r.svc.Issue(ctx, r.admin, drafts[0].ID); err != nil || issued.Status != StatusIssued {
+			t.Fatalf("issue: %v", err)
+		}
+
+		// Auto-issue: numbered and sent with no person.
+		auto := r.activeSubscription(r.user())
+		r.now = auto.EndsAt.AddDate(0, 0, -5)
+		res, err = r.svc.DraftRenewals(ctx, 14, true)
+		if err != nil || res.Issued < 1 {
+			t.Fatalf("auto-issue: %+v %v", res, err)
+		}
+		got := of(auto.ID)
+		if len(got) != 1 || got[0].Status != StatusIssued || got[0].Number == "" || got[0].IssuedBy != nil || got[0].SubscriptionID == nil {
+			t.Fatalf("auto-issued: %+v", got)
+		}
+
+		// The reminder: once, and not for a subscription with a renewal.
+		lone := r.activeSubscription(r.user())
+		r.now = lone.EndsAt.AddDate(0, 0, -3)
+		has := func(list []subscriptions.Subscription, id uuid.UUID) bool {
+			for _, x := range list {
+				if x.ID == id {
+					return true
+				}
+			}
+			return false
+		}
+		told, err := r.subs.Store().NotifyEnding(ctx, r.now, r.now.AddDate(0, 0, 7))
+		if err != nil || !has(told, lone.ID) || has(told, auto.ID) {
+			t.Fatalf("reminder: %v (lone %v, renewed %v)", err, has(told, lone.ID), has(told, auto.ID))
+		}
+		if again, err := r.subs.Store().NotifyEnding(ctx, r.now, r.now.AddDate(0, 0, 7)); err != nil || has(again, lone.ID) {
+			t.Fatalf("reminded twice: %v", err)
+		}
+		if n, err := r.subs.RemindEnding(ctx, 0); err != nil || n != 0 {
+			t.Fatalf("reminder off: %d %v", n, err)
+		}
+	})
+
 	t.Run("draft, issue, part and full payment", func(t *testing.T) {
 		r := newRig(t)
 		cur := r.activeSubscription(r.user())

@@ -376,6 +376,12 @@ func run() error {
 	app.RegisterInvoiceSettlement(dispatcher, invoicesSvc)
 	go app.RunInvoiceSweeps(ctx, invoicesSvc, logger)
 	logger.Info("invoice overdue job scheduled", slog.Duration("interval", invoices.SweepInterval))
+	// Scheduled renewals (API 0.75.0): renewal invoices drafted ahead of the
+	// period end, and the one "ends soon" reminder.
+	go app.RunRenewalSweeps(ctx, invoicesSvc, subscriptions.NewService(subscriptions.Deps{Store: subscriptionStore, Logger: logger}),
+		cfg.RenewalInvoiceDays, cfg.RenewalInvoiceAutoIssue, cfg.SubscriptionReminderDays, logger)
+	logger.Info("renewal job scheduled", slog.Int("invoice_days", cfg.RenewalInvoiceDays), slog.Bool("auto_issue", cfg.RenewalInvoiceAutoIssue),
+		slog.Int("reminder_days", cfg.SubscriptionReminderDays))
 
 	// Rent schedules (API 0.36.1): every ACTIVE tenancy's rule is re-run daily,
 	// so a rolling schedule gains the next month's due when the month turns.

@@ -232,6 +232,8 @@ func SampleData(name string) Data {
 			d.StatusText, d.Reason, d.RefundDue = "Cancelled", "The plan was withdrawn before the end of the period.", true
 		case "package-over-limit", "package-listings-hidden":
 			d.Path, d.PlanName, d.Days, d.MatchTotal, d.ExpiresOn = "/agent/listings", "Starter", 5, 3, sampleTime.AddDate(0, 0, 14)
+		case "subscription-ending-soon":
+			d.StatusText, d.ExpiresOn, d.Days = "Active", sampleTime.AddDate(0, 0, 7), 7
 		case "subscription-expired":
 			d.StatusText, d.ExpiresOn = "Ended", sampleTime
 		}
