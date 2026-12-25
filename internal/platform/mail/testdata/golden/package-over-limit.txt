@@ -1,0 +1,24 @@
+Subject: You are over your listing limit
+
+You are over your listing limit
+
+Hello Tariro Moyo,
+
+You have more active listings than your  package allows. This usually happens when a package ends or changes to a smaller one.
+
+Package: 
+Listings allowed: 0
+Over the limit: 0
+Hidden from: 1 January 0001
+
+All your listings stay public until the date above. If you are still over the limit then, the listings over it are hidden from the public (paused ones first, then the ones published longest ago). Nothing is deleted, and they come back as soon as there is room.
+
+To keep them all public, archive the listings you no longer need or move to a larger package.
+
+Open your listings:
+https://rightproperty365.com/
+
+--
+You are receiving this because you manage listings on RightProperty365.
+Sent by RightProperty365.
+https://rightproperty365.com

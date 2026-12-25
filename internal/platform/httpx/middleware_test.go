@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -91,6 +92,13 @@ func TestCORS(t *testing.T) {
 			if got := rec.Header().Get("Access-Control-Allow-Origin"); got != tt.wantAllow {
 				t.Fatalf("Access-Control-Allow-Origin = %q, want %q", got, tt.wantAllow)
 			}
+			wantCreds := ""
+			if tt.wantAllow != "" {
+				wantCreds = "true"
+			}
+			if got := rec.Header().Get("Access-Control-Allow-Credentials"); got != wantCreds {
+				t.Fatalf("Access-Control-Allow-Credentials = %q, want %q", got, wantCreds)
+			}
 			if called != tt.wantHandler {
 				t.Fatalf("handler called = %v, want %v", called, tt.wantHandler)
 			}
@@ -143,5 +151,46 @@ func TestRateLimiter(t *testing.T) {
 	now = now.Add(time.Second)
 	if ok, _ := l.Allow("1.2.3.4"); !ok {
 		t.Fatal("bucket should have refilled after one second")
+	}
+}
+
+func TestLoggedPathHidesInvitationTokens(t *testing.T) {
+	for in, want := range map[string]string{
+		"/v1/invitations/abc":                   "/v1/invitations/{token}",
+		"/v1/invitations/abc/accept":            "/v1/invitations/{token}/accept",
+		"/v1/invitations/":                      "/v1/invitations/",
+		"/v1/agent/organisations/x/invitations": "/v1/agent/organisations/x/invitations",
+		"/v1/listings":                          "/v1/listings",
+		"/v1/signing/abc/submit":                "/v1/signing/{token}/submit",
+		"/v1/signing/abc":                       "/v1/signing/{token}",
+	} {
+		if got := LoggedPath(in); got != want {
+			t.Fatalf("LoggedPath(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// The web sends X-Client on preference changes (API 0.35.0: the change's
+// source); a browser preflight must allow it.
+func TestCORSPreflightAllowsXClient(t *testing.T) {
+	h := CORS([]string{"http://localhost:3000"})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	req := httptest.NewRequest(http.MethodOptions, "/v1/me/notification-preferences", nil)
+	req.Header.Set("Origin", "http://localhost:3000")
+	req.Header.Set("Access-Control-Request-Method", http.MethodPut)
+	req.Header.Set("Access-Control-Request-Headers", "content-type, x-client")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	allowed := strings.Split(rec.Header().Get("Access-Control-Allow-Headers"), ",")
+	found := false
+	for _, a := range allowed {
+		if strings.EqualFold(strings.TrimSpace(a), "X-Client") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("Access-Control-Allow-Headers = %q, want X-Client", rec.Header().Get("Access-Control-Allow-Headers"))
 	}
 }

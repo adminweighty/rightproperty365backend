@@ -101,3 +101,81 @@ func TestBackoff(t *testing.T) {
 		}
 	}
 }
+
+// A permanent failure is dead-lettered on its first attempt, not retried.
+func TestPermanentFailureIsDeadLetteredImmediately(t *testing.T) {
+	id := uuid.New()
+	q := &fakeQueue{events: []Event{{ID: id, Type: "X", Attempts: 1}}}
+	d := NewDispatcher(q, slog.New(slog.NewJSONHandler(io.Discard, nil)), Config{})
+	d.Register("X", HandlerFunc(func(context.Context, Event) error {
+		return Permanent(errors.New("rejected by the provider"))
+	}))
+	if _, err := d.ProcessBatch(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(q.deadLetter) != 1 || q.deadLetter[0] != id || len(q.retried) != 0 || len(q.processed) != 0 {
+		t.Fatalf("deadLetter=%v retried=%v processed=%v", q.deadLetter, q.retried, q.processed)
+	}
+	if IsPermanent(errors.New("plain")) || !IsPermanent(Permanent(errors.New("x"))) || Permanent(nil) != nil {
+		t.Fatal("Permanent/IsPermanent misbehave")
+	}
+}
+
+func TestAlsoChainsHandlers(t *testing.T) {
+	var calls []string
+	h := func(name string, err error) Handler {
+		return HandlerFunc(func(context.Context, Event) error { calls = append(calls, name); return err })
+	}
+	d := NewDispatcher(&fakeQueue{}, slog.New(slog.NewJSONHandler(io.Discard, nil)), Config{})
+	d.Also("NEW", h("only", nil))
+	d.Register("X", h("first", Permanent(errors.New("gone"))))
+	d.Also("X", h("second", errors.New("db down")))
+	if err := d.handle(context.Background(), Event{Type: "NEW"}); err != nil || len(calls) != 1 {
+		t.Fatalf("alone: %v %v", err, calls)
+	}
+	calls = nil
+	// Both run; a transient failure wins over a permanent one (retry).
+	err := d.handle(context.Background(), Event{Type: "X"})
+	if err == nil || IsPermanent(err) || len(calls) != 2 || calls[0] != "first" || calls[1] != "second" {
+		t.Fatalf("chain: %v %v", err, calls)
+	}
+	if err := Chain(h("a", Permanent(errors.New("x"))), h("b", nil)).Handle(context.Background(), Event{}); !IsPermanent(err) {
+		t.Fatalf("only permanent failures: %v", err)
+	}
+}
+
+// A deferred failure (an operator must act, API 0.61.2) is retried with the
+// usual backoff past MaxAttempts and never dead-lettered; in a chain a plain
+// transient failure still wins, so a broken consumer runs out of attempts.
+func TestDeferredFailureIsNeverDeadLettered(t *testing.T) {
+	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
+	waiting, broken := uuid.New(), uuid.New()
+	q := &fakeQueue{events: []Event{
+		{ID: waiting, Type: "STALE", Attempts: 40},
+		{ID: broken, Type: "MIXED", Attempts: 8},
+	}}
+	d := NewDispatcher(q, slog.New(slog.NewJSONHandler(io.Discard, nil)), Config{MaxAttempts: 8, BaseBackoff: 30 * time.Second, MaxBackoff: time.Hour})
+	d.now = func() time.Time { return now }
+	stale := HandlerFunc(func(context.Context, Event) error { return Defer(errors.New("index must be rebuilt")) })
+	d.Register("STALE", stale)
+	d.Register("MIXED", stale)
+	d.Also("MIXED", HandlerFunc(func(context.Context, Event) error { return errors.New("smtp down") }))
+	if _, err := d.ProcessBatch(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := q.retried[waiting]; !got.Equal(now.Add(time.Hour)) {
+		t.Fatalf("deferred retry at %v, want %v (capped backoff)", got, now.Add(time.Hour))
+	}
+	if len(q.deadLetter) != 1 || q.deadLetter[0] != broken {
+		t.Fatalf("deadLetter = %v, want only the event whose other consumer is broken", q.deadLetter)
+	}
+	if !IsDeferred(Defer(errors.New("x"))) || IsDeferred(errors.New("x")) || Defer(nil) != nil ||
+		IsDeferred(Permanent(Defer(errors.New("x")))) || IsPermanent(Defer(errors.New("x"))) {
+		t.Fatal("Defer/IsDeferred misbehave")
+	}
+	// Deferred beats permanent in a chain.
+	if err := Chain(HandlerFunc(func(context.Context, Event) error { return Permanent(errors.New("gone")) }), stale).
+		Handle(context.Background(), Event{}); !IsDeferred(err) {
+		t.Fatalf("chain: %v", err)
+	}
+}

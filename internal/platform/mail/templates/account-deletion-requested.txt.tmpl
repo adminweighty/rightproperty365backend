@@ -1,0 +1,14 @@
+{{define "subject"}}We received your request to delete your account{{end}}
+{{define "heading"}}Account deletion requested{{end}}
+{{define "button"}}See the status{{end}}
+{{define "why"}}You are receiving this because deletion was requested for your RightProperty365 account.{{end}}
+{{define "body"}}{{if .Name}}Hello {{.Name}},{{else}}Hello,{{end}}
+
+We received your request to delete your RightProperty365 account. Our team will confirm that the request is yours and then delete the account.
+
+Reference: {{.Reference}}
+Status: Requested
+
+Keep this reference. It shows the status of the request at any time, also after the account is gone, and you do not need to sign in to use it.
+
+If you did not ask for this, sign in, withdraw the request and change your password.{{end}}

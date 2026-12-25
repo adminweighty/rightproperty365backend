@@ -9,7 +9,17 @@ import (
 	"github.com/google/uuid"
 
 	"rightproperty365.com/backend/internal/modules/markets"
+	"rightproperty365.com/backend/internal/platform/orgaudit"
+	"rightproperty365.com/backend/internal/platform/outbox"
 )
+
+// outboxEventOf turns a recorded event into what the sink receives.
+func outboxEventOf(e MemoryOutboxEvent) outbox.Event {
+	return outbox.Event{
+		ID: uuid.New(), Type: e.EventType, AggregateType: AggregatePropertyRequest, AggregateID: e.AggregateID,
+		Payload: e.Payload, Attempts: 1, CreatedAt: e.CreatedAt,
+	}
+}
 
 // Fixed IDs used by the development seed. Listing IDs match the frontend's
 // sample data.
@@ -30,12 +40,41 @@ func SeedListingID(n int) uuid.UUID {
 type MemoryStore struct {
 	mu       sync.Mutex
 	listings map[uuid.UUID]Listing
+	// branches holds the listings' branches (API 0.57.0).
+	branches map[uuid.UUID]uuid.UUID
 	byKey    map[string]Record
 	refs     map[string]struct{}
 	requests []NewRequest
 	timeline []MemoryTimelineEntry
 	activity []MemoryActivityEntry
 	outbox   []MemoryOutboxEvent
+	sink     outbox.Sink
+	// work is the working state of each request (see memory_work.go).
+	work     map[uuid.UUID]*memoryWork
+	notes    []Note
+	messages []Message
+	// appointments writes the appointment that belongs to a request; it is
+	// called under the store lock so both are stored or neither is.
+	appointments func(NewRequest) error
+	// audit receives the organisation audit records of assignments.
+	audit orgaudit.Sink
+}
+
+// SetAppointmentWriter registers the function that stores a request's
+// appointment (the in-memory appointment store's CreateLinked).
+func (s *MemoryStore) SetAppointmentWriter(write func(NewRequest) error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.appointments = write
+}
+
+// SetOutboxSink registers a receiver for events as they are written
+// (development without a database). The sink must not call back into the
+// store synchronously.
+func (s *MemoryStore) SetOutboxSink(sink outbox.Sink) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sink = sink
 }
 
 // MemoryTimelineEntry mirrors a request_timeline row.
@@ -44,6 +83,13 @@ type MemoryTimelineEntry struct {
 	EventType string
 	ActorType string
 	CreatedAt time.Time
+	// Set for the entries written after creation (see work.go).
+	ActorUserID *uuid.UUID
+	ActorName   string
+	FromStage   string
+	ToStage     string
+	// AssigneeName is set for ASSIGNED entries.
+	AssigneeName string
 }
 
 // MemoryActivityEntry mirrors a customer_activity row.
@@ -51,7 +97,8 @@ type MemoryActivityEntry struct {
 	RequestID    uuid.UUID
 	ListingID    uuid.UUID
 	ActivityType string
-	GuestEmail   string
+	UserID       *uuid.UUID // set for an authenticated customer
+	GuestEmail   string     // set for a guest
 	CreatedAt    time.Time
 }
 
@@ -63,13 +110,18 @@ type MemoryOutboxEvent struct {
 	CreatedAt   time.Time
 }
 
-// NewMemoryStore returns a store seeded with six PUBLISHED Zimbabwe listings
-// (1-5 owned by an organisation, 6 by a direct seller) and one EXPIRED listing.
+// NewMemoryStore returns a store holding a small built-in fixture: six
+// PUBLISHED Zimbabwe listings (1-5 owned by an organisation with no assigned
+// agent, 6 by a direct seller) and one EXPIRED listing. In development the API
+// replaces these with the full sample data set from internal/devseed (18
+// listings, each with a named agent or seller).
 func NewMemoryStore() *MemoryStore {
 	s := &MemoryStore{
 		listings: make(map[uuid.UUID]Listing),
+		branches: make(map[uuid.UUID]uuid.UUID),
 		byKey:    make(map[string]Record),
 		refs:     make(map[string]struct{}),
+		work:     make(map[uuid.UUID]*memoryWork),
 	}
 	org, seller := SeedOrganisationID, SeedSellerUserID
 	for n := 1; n <= 5; n++ {
@@ -138,19 +190,53 @@ func (s *MemoryStore) Create(_ context.Context, req NewRequest) (Record, bool, e
 	}
 
 	rec := Record{ID: req.ID, Reference: req.Reference, Status: req.Status, RequestHash: req.RequestHash, CreatedAt: req.CreatedAt}
+	if req.Appointment != nil {
+		if s.appointments == nil {
+			return Record{}, false, fmt.Errorf("no appointment writer is configured")
+		}
+		// First, so that a failure (a reference collision) leaves nothing behind.
+		if err := s.appointments(req); err != nil {
+			return Record{}, false, err
+		}
+		rec.Appointment = &AppointmentRef{ID: req.Appointment.ID, Reference: req.Appointment.Reference}
+	}
 	s.byKey[req.IdempotencyKey] = rec
 	s.refs[req.Reference] = struct{}{}
 	s.requests = append(s.requests, req)
 	for _, ev := range timelineFor(req) {
 		s.timeline = append(s.timeline, MemoryTimelineEntry{RequestID: req.ID, EventType: ev.EventType, ActorType: ev.ActorType, CreatedAt: req.CreatedAt})
 	}
-	s.activity = append(s.activity, MemoryActivityEntry{
-		RequestID: req.ID, ListingID: req.ListingID, ActivityType: ActivityRequestSubmitted, GuestEmail: req.GuestEmail, CreatedAt: req.CreatedAt,
-	})
+	activity := MemoryActivityEntry{
+		RequestID: req.ID, ListingID: req.ListingID, ActivityType: ActivityRequestSubmitted, CreatedAt: req.CreatedAt,
+	}
+	if req.CustomerUserID != nil {
+		activity.UserID = req.CustomerUserID
+	} else {
+		activity.GuestEmail = req.GuestEmail
+	}
+	s.activity = append(s.activity, activity)
 	s.outbox = append(s.outbox, MemoryOutboxEvent{
 		EventType: EventPropertyRequestCreated, AggregateID: req.ID, Payload: payload, CreatedAt: req.CreatedAt,
 	})
+	if s.sink != nil {
+		s.sink(outbox.Event{
+			ID: uuid.New(), Type: EventPropertyRequestCreated, AggregateType: AggregatePropertyRequest, AggregateID: req.ID,
+			Payload: payload, Attempts: 1, CreatedAt: req.CreatedAt,
+		})
+	}
 	return rec, true, nil
+}
+
+// IsDirectSeller implements Store.
+func (s *MemoryStore) IsDirectSeller(_ context.Context, userID uuid.UUID) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, l := range s.listings {
+		if l.SellerUserID != nil && *l.SellerUserID == userID {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // Requests returns a copy of the stored requests (test helper).
@@ -179,4 +265,16 @@ func (s *MemoryStore) Outbox() []MemoryOutboxEvent {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]MemoryOutboxEvent(nil), s.outbox...)
+}
+
+// SetListingBranch records a listing's branch (API 0.57.0; the branches
+// store owns the change).
+func (s *MemoryStore) SetListingBranch(listing uuid.UUID, branch *uuid.UUID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if branch == nil {
+		delete(s.branches, listing)
+		return
+	}
+	s.branches[listing] = *branch
 }

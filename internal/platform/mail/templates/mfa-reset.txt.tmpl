@@ -1,0 +1,14 @@
+{{define "subject"}}Two-step sign-in was reset for your account{{end}}
+{{define "heading"}}Two-step sign-in reset{{end}}
+{{define "button"}}Sign in{{end}}
+{{define "why"}}You are receiving this security notice because two-step sign-in was set up on your RightProperty365 account.{{end}}
+{{define "body"}}{{if .Name}}Hello {{.Name}},{{else}}Hello,{{end}}
+
+Our support team removed the authenticator app and the recovery codes of your RightProperty365 account. You have been signed out everywhere.
+
+Reset: {{dateTime .When}}
+
+
+You now sign in with your password and the code we email you. To use an authenticator app again, set it up under Account, Security.
+
+If you did not ask for this, change your password and contact support immediately.{{end}}

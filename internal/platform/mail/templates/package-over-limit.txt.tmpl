@@ -1,0 +1,16 @@
+{{define "subject"}}You are over your listing limit{{end}}
+{{define "heading"}}You are over your listing limit{{end}}
+{{define "button"}}Open your listings{{end}}
+{{define "why"}}You are receiving this because you manage listings on RightProperty365.{{end}}
+{{define "body"}}{{if .Name}}Hello {{.Name}},{{else}}Hello,{{end}}
+
+You have more active listings than your {{.PlanName}} package allows. This usually happens when a package ends or changes to a smaller one.
+
+Package: {{.PlanName}}
+Listings allowed: {{.Days}}
+Over the limit: {{.MatchTotal}}
+Hidden from: {{date .ExpiresOn}}
+
+All your listings stay public until the date above. If you are still over the limit then, the listings over it are hidden from the public (paused ones first, then the ones published longest ago). Nothing is deleted, and they come back as soon as there is room.
+
+To keep them all public, archive the listings you no longer need or move to a larger package.{{end}}

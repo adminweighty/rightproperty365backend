@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -43,11 +44,36 @@ type validated struct {
 	email          string
 	phone          string
 	privacyVersion string
+	customerUserID *uuid.UUID
+	// stay is set for a STAY_REQUEST; its Nights are filled by the Service.
+	stay *StayDetails
+	// serviceID is the consultation service asked for (API 0.51.0).
+	serviceID string
 }
 
 // validate normalises in and returns per-field errors (empty when valid).
 // The idempotency key in the body wins over the Idempotency-Key header.
-func validate(in Input, headerKey string, now time.Time) (validated, map[string]string) {
+// allowed holds the codes accepted right now for the reference-data fields.
+type allowed struct {
+	requestTypes   []string
+	contactMethods []string
+}
+
+// defaultAllowed is the built-in vocabulary, used when no Vocabulary is
+// configured (unit tests).
+// stayDateRe is the shape of check_in and check_out; maxStayGuests bounds guests.
+var stayDateRe = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+
+const maxStayGuests = 100
+
+func defaultAllowed() allowed {
+	return allowed{
+		requestTypes:   []string{TypeEnquiry, TypePropertyInformation, TypeViewingRequest, TypeConsultationRequest},
+		contactMethods: []string{ContactEmail, ContactPhone, ContactWhatsApp},
+	}
+}
+
+func validate(in Input, headerKey string, now time.Time, ok allowed) (validated, map[string]string) {
 	var v validated
 	fields := map[string]string{}
 
@@ -77,12 +103,12 @@ func validate(in Input, headerKey string, now time.Time) (validated, map[string]
 
 	// Request type.
 	v.requestType = in.RequestType
-	switch in.RequestType {
-	case TypeEnquiry, TypePropertyInformation, TypeViewingRequest, TypeConsultationRequest:
-	case "":
+	switch {
+	case in.RequestType == "":
 		fields["request_type"] = "is required"
-	default:
-		fields["request_type"] = "must be one of ENQUIRY, PROPERTY_INFORMATION, VIEWING_REQUEST, CONSULTATION_REQUEST"
+	case !slices.Contains(ok.requestTypes, in.RequestType):
+		// Unknown, or deactivated in the reference data.
+		fields["request_type"] = "must be one of " + strings.Join(ok.requestTypes, ", ")
 	}
 
 	// Message: plain text only.
@@ -100,15 +126,31 @@ func validate(in Input, headerKey string, now time.Time) (validated, map[string]
 
 	// Contact method.
 	v.contactMethod = in.PreferredContactMethod
-	switch in.PreferredContactMethod {
-	case ContactEmail, ContactPhone, ContactWhatsApp:
-	case "":
+	switch {
+	case in.PreferredContactMethod == "":
 		fields["preferred_contact_method"] = "is required"
-	default:
-		fields["preferred_contact_method"] = "must be one of EMAIL, PHONE, WHATSAPP"
+	case !slices.Contains(ok.contactMethods, in.PreferredContactMethod):
+		fields["preferred_contact_method"] = "must be one of " + strings.Join(ok.contactMethods, ", ")
 	}
 
 	// Preferred slot.
+	if in.ServiceID != nil && strings.TrimSpace(*in.ServiceID) != "" {
+		raw := strings.TrimSpace(*in.ServiceID)
+		switch {
+		case in.RequestType != TypeConsultationRequest:
+			fields["service_id"] = "is only allowed for CONSULTATION_REQUEST"
+		case in.PreferredSlotUTC == nil || strings.TrimSpace(*in.PreferredSlotUTC) == "":
+			fields["service_id"] = "needs preferred_slot_utc"
+		case len(raw) != 36:
+			fields["service_id"] = "must be a UUID"
+		default:
+			if _, err := uuid.Parse(raw); err != nil {
+				fields["service_id"] = "must be a UUID"
+			} else {
+				v.serviceID = strings.ToLower(raw)
+			}
+		}
+	}
 	if in.PreferredSlotUTC != nil && strings.TrimSpace(*in.PreferredSlotUTC) != "" {
 		slotAllowed := in.RequestType == TypeViewingRequest || in.RequestType == TypeConsultationRequest
 		t, err := time.Parse(time.RFC3339, strings.TrimSpace(*in.PreferredSlotUTC))
@@ -125,8 +167,63 @@ func validate(in Input, headerKey string, now time.Time) (validated, map[string]
 		}
 	}
 
-	// Guest contact (required until authenticated customers exist).
-	if in.GuestContact == nil {
+	// A request to stay names its dates and guests; no other type may. Only
+	// their shape is checked here: the listing decides the rest (StayChecker).
+	checkIn, checkOut := "", ""
+	if in.CheckIn != nil {
+		checkIn = strings.TrimSpace(*in.CheckIn)
+	}
+	if in.CheckOut != nil {
+		checkOut = strings.TrimSpace(*in.CheckOut)
+	}
+	if in.RequestType == TypeStayRequest {
+		for field, value := range map[string]string{"check_in": checkIn, "check_out": checkOut} {
+			switch {
+			case value == "":
+				fields[field] = "is required for STAY_REQUEST"
+			case !stayDateRe.MatchString(value):
+				fields[field] = "must be a date such as 2026-12-24"
+			}
+		}
+		switch {
+		case in.Guests == nil:
+			fields["guests"] = "is required for STAY_REQUEST"
+		case *in.Guests < 1 || *in.Guests > maxStayGuests:
+			fields["guests"] = "must be a whole number from 1 to 100"
+		default:
+			v.stay = &StayDetails{CheckIn: checkIn, CheckOut: checkOut, Guests: *in.Guests}
+		}
+	} else {
+		if checkIn != "" {
+			fields["check_in"] = "is only allowed for STAY_REQUEST"
+		}
+		if checkOut != "" {
+			fields["check_out"] = "is only allowed for STAY_REQUEST"
+		}
+		if in.Guests != nil {
+			fields["guests"] = "is only allowed for STAY_REQUEST"
+		}
+	}
+
+	// Contact details. An authenticated customer is identified by the session:
+	// name and email come from the account (anything sent in guest_contact for
+	// them is ignored) and guest_contact may be omitted; only its phone is read.
+	// A guest must supply guest_contact.
+	if in.Customer != nil {
+		id := in.Customer.UserID
+		v.customerUserID = &id
+		v.name = strings.TrimSpace(in.Customer.Name)
+		v.email = strings.ToLower(strings.TrimSpace(in.Customer.Email))
+		if in.GuestContact != nil {
+			v.phone = strings.TrimSpace(in.GuestContact.Phone)
+		}
+		switch {
+		case v.phone != "" && !e164Re.MatchString(v.phone):
+			fields["guest_contact.phone"] = "must be in E.164 format, for example +263771234567"
+		case v.phone == "" && (in.PreferredContactMethod == ContactPhone || in.PreferredContactMethod == ContactWhatsApp):
+			fields["guest_contact.phone"] = "is required when the preferred contact method is PHONE or WHATSAPP"
+		}
+	} else if in.GuestContact == nil {
 		fields["guest_contact"] = "is required"
 	} else {
 		v.name = strings.TrimSpace(in.GuestContact.Name)
@@ -177,11 +274,21 @@ func validate(in Input, headerKey string, now time.Time) (validated, map[string]
 
 // hash returns the hex SHA-256 of the canonicalised payload. The idempotency
 // key itself is excluded: the hash answers "is this the same request?".
-// Field order is fixed by the struct, so the encoding is deterministic.
+// Field order is fixed by the struct, so the encoding is deterministic. The
+// customer's user ID is part of the content (omitted for guests, which keeps
+// guest hashes unchanged), so one customer can never replay another's key.
 func (v validated) hash() string {
+	customer := ""
+	if v.customerUserID != nil {
+		customer = v.customerUserID.String()
+	}
 	slot := ""
 	if v.slot != nil {
 		slot = v.slot.Format(time.RFC3339Nano)
+	}
+	var stay StayDetails
+	if v.stay != nil {
+		stay = *v.stay
 	}
 	canonical, _ := json.Marshal(struct {
 		ListingID      string `json:"listing_id"`
@@ -193,7 +300,16 @@ func (v validated) hash() string {
 		Email          string `json:"guest_email"`
 		Phone          string `json:"guest_phone"`
 		PrivacyVersion string `json:"privacy_version"`
-	}{v.listingID.String(), v.requestType, v.message, v.contactMethod, slot, v.name, v.email, v.phone, v.privacyVersion})
+		CustomerUserID string `json:"customer_user_id,omitempty"`
+		// Omitted for every type but STAY_REQUEST, which keeps the hashes
+		// of all other requests as they were.
+		CheckIn  string `json:"check_in,omitempty"`
+		CheckOut string `json:"check_out,omitempty"`
+		Guests   int    `json:"guests,omitempty"`
+		// Omitted without a service, which keeps earlier hashes.
+		ServiceID string `json:"service_id,omitempty"`
+	}{v.listingID.String(), v.requestType, v.message, v.contactMethod, slot, v.name, v.email, v.phone, v.privacyVersion, customer,
+		stay.CheckIn, stay.CheckOut, stay.Guests, v.serviceID})
 	sum := sha256.Sum256(canonical)
 	return hex.EncodeToString(sum[:])
 }

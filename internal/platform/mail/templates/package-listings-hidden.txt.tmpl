@@ -1,0 +1,13 @@
+{{define "subject"}}Some of your listings are hidden{{end}}
+{{define "heading"}}Some of your listings are hidden{{end}}
+{{define "button"}}Open your listings{{end}}
+{{define "why"}}You are receiving this because you manage listings on RightProperty365.{{end}}
+{{define "body"}}{{if .Name}}Hello {{.Name}},{{else}}Hello,{{end}}
+
+Your account is still over the limit of your {{.PlanName}} package, so the listings over it are now hidden from the public.
+
+Package: {{.PlanName}}
+Listings allowed: {{.Days}}
+Hidden now: {{.MatchTotal}}
+
+Nothing was deleted. The hidden listings are marked in your listings and come back on their own as soon as there is room: archive a listing you no longer need, or move to a larger package.{{end}}

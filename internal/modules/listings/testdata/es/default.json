@@ -1,0 +1,198 @@
+{
+  "_source": false,
+  "aggs": {
+    "bedrooms": {
+      "aggs": {
+        "values": {
+          "terms": {
+            "field": "bedrooms",
+            "size": 60
+          }
+        }
+      },
+      "filter": {
+        "match_all": {}
+      }
+    },
+    "category": {
+      "aggs": {
+        "values": {
+          "terms": {
+            "field": "category",
+            "size": 50
+          }
+        }
+      },
+      "filter": {
+        "match_all": {}
+      }
+    },
+    "city": {
+      "aggs": {
+        "values": {
+          "terms": {
+            "field": "city",
+            "size": 500
+          }
+        }
+      },
+      "filter": {
+        "match_all": {}
+      }
+    },
+    "country": {
+      "aggs": {
+        "values": {
+          "terms": {
+            "field": "market",
+            "size": 300
+          }
+        }
+      },
+      "filter": {
+        "match_all": {}
+      }
+    },
+    "deal": {
+      "aggs": {
+        "values": {
+          "terms": {
+            "field": "deal",
+            "size": 50
+          }
+        }
+      },
+      "filter": {
+        "match_all": {}
+      }
+    },
+    "features": {
+      "aggs": {
+        "values": {
+          "terms": {
+            "field": "features",
+            "size": 1000
+          }
+        }
+      },
+      "filter": {
+        "match_all": {}
+      }
+    },
+    "mappable": {
+      "filter": {
+        "bool": {
+          "filter": [
+            {
+              "exists": {
+                "field": "location"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "price": {
+      "aggs": {
+        "values": {
+          "aggs": {
+            "max": {
+              "max": {
+                "field": "price"
+              }
+            },
+            "min": {
+              "min": {
+                "field": "price"
+              }
+            }
+          },
+          "terms": {
+            "field": "currency",
+            "size": 200
+          }
+        }
+      },
+      "filter": {
+        "match_all": {}
+      }
+    },
+    "property_type": {
+      "aggs": {
+        "values": {
+          "terms": {
+            "field": "property_type",
+            "size": 200
+          }
+        }
+      },
+      "filter": {
+        "match_all": {}
+      }
+    },
+    "region": {
+      "aggs": {
+        "values": {
+          "terms": {
+            "field": "region",
+            "size": 500
+          }
+        }
+      },
+      "filter": {
+        "match_all": {}
+      }
+    },
+    "suburb": {
+      "aggs": {
+        "values": {
+          "terms": {
+            "field": "suburb",
+            "size": 1000
+          }
+        }
+      },
+      "filter": {
+        "match_all": {}
+      }
+    }
+  },
+  "from": 0,
+  "query": {
+    "bool": {
+      "filter": [
+        {
+          "term": {
+            "status": "PUBLISHED"
+          }
+        },
+        {
+          "range": {
+            "expires_at": {
+              "gt": "2026-11-14T09:00:00.000Z"
+            }
+          }
+        },
+        {
+          "bool": {
+            "must_not": {
+              "term": {
+                "advertiser_verified": false
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "size": 12,
+  "sort": [
+    {
+      "published_at": "desc"
+    },
+    {
+      "id": "asc"
+    }
+  ],
+  "track_total_hits": true
+}

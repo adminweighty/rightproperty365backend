@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"rightproperty365.com/backend/internal/platform/attribution"
 )
 
 // Constraint names from migrations/0001_init.up.sql.
@@ -17,12 +20,27 @@ const (
 	referenceConstraint = "property_requests_reference_key"
 )
 
-// PostgresStore is the production Store. All statements are compatible with
-// PgBouncer transaction mode (no session state, explicit short transaction).
-type PostgresStore struct{ pool *pgxpool.Pool }
+// PostgresStore is the production Store. Statements use no session state and
+// one explicit short transaction, so they work on a plain PostgreSQL
+// connection and equally behind a transaction pooler (DB_POOL_MODE=transaction).
+type PostgresStore struct {
+	pool *pgxpool.Pool
+	// appointments inserts the appointment that belongs to a request inside
+	// the request's transaction (appointments.InsertLinkedTx).
+	appointments func(ctx context.Context, tx pgx.Tx, req NewRequest) error
+}
+
+// SetAppointmentWriter registers the function that inserts a request's
+// appointment in the same transaction.
+func (s *PostgresStore) SetAppointmentWriter(write func(ctx context.Context, tx pgx.Tx, req NewRequest) error) {
+	s.appointments = write
+}
 
 // NewPostgresStore returns a Postgres-backed store.
 func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore { return &PostgresStore{pool: pool} }
+
+// appointmentReferenceConstraint is from migrations/0011_appointments.up.sql.
+const appointmentReferenceConstraint = "appointments_reference_key"
 
 // GetListing implements Store.
 func (s *PostgresStore) GetListing(ctx context.Context, id uuid.UUID) (Listing, error) {
@@ -66,10 +84,16 @@ func (s *PostgresStore) GetListing(ctx context.Context, id uuid.UUID) (Listing, 
 // FindByIdempotencyKey implements Store.
 func (s *PostgresStore) FindByIdempotencyKey(ctx context.Context, key string) (Record, error) {
 	var rec Record
+	var appointmentID *uuid.UUID
+	var appointmentRef *string
 	err := s.pool.QueryRow(ctx, `
-		SELECT id, reference, status, request_hash, created_at
-		FROM property_requests
-		WHERE idempotency_key = $1`, key).Scan(&rec.ID, &rec.Reference, &rec.Status, &rec.RequestHash, &rec.CreatedAt)
+		SELECT pr.id, pr.reference, pr.status, pr.request_hash, pr.created_at, a.id, a.reference
+		FROM property_requests pr
+		LEFT JOIN appointments a ON a.property_request_id = pr.id
+		WHERE pr.idempotency_key = $1`, key).Scan(&rec.ID, &rec.Reference, &rec.Status, &rec.RequestHash, &rec.CreatedAt, &appointmentID, &appointmentRef)
+	if err == nil && appointmentID != nil && appointmentRef != nil {
+		rec.Appointment = &AppointmentRef{ID: *appointmentID, Reference: *appointmentRef}
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Record{}, ErrNotFound
 	}
@@ -115,6 +139,12 @@ func (s *PostgresStore) Create(ctx context.Context, req NewRequest) (Record, boo
 	if req.GuestPhone != "" {
 		guestPhone = &req.GuestPhone
 	}
+	// A request to stay stores its dates and guests (NULL for every other type).
+	var stayCheckIn, stayCheckOut *string
+	var stayGuests *int
+	if req.Stay != nil {
+		stayCheckIn, stayCheckOut, stayGuests = &req.Stay.CheckIn, &req.Stay.CheckOut, &req.Stay.Guests
+	}
 
 	tag, err := tx.Exec(ctx, `
 		INSERT INTO property_requests (
@@ -123,15 +153,18 @@ func (s *PostgresStore) Create(ctx context.Context, req NewRequest) (Record, boo
 			guest_name, guest_email, guest_phone,
 			consent_privacy_version, consent_accepted_at,
 			recipient_type, recipient_user_id, recipient_organisation_id,
-			created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20)
+			created_at, updated_at, customer_user_id, check_in, check_out, guests,
+			utm_source, utm_medium, utm_campaign)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20, $21,
+		        $22::text::date, $23::text::date, $24, $25, $26, $27)
 		ON CONFLICT (idempotency_key) DO NOTHING`,
 		req.ID, req.Reference, req.MarketID, req.ListingID, req.RequestType, req.Status, req.Message,
 		req.PreferredContactMethod, req.PreferredSlot, req.IdempotencyKey, req.RequestHash,
 		req.GuestName, req.GuestEmail, guestPhone,
 		req.PrivacyVersion, req.ConsentAcceptedAt,
 		recipientType, recipientUserID, recipientOrgID,
-		req.CreatedAt,
+		req.CreatedAt, req.CustomerUserID, stayCheckIn, stayCheckOut, stayGuests,
+		attribution.Nullable(req.Campaign.Source), attribution.Nullable(req.Campaign.Medium), attribution.Nullable(req.Campaign.Campaign),
 	)
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -160,10 +193,16 @@ func (s *PostgresStore) Create(ctx context.Context, req NewRequest) (Record, boo
 		}
 	}
 
+	// Activity belongs to the account for an authenticated customer and to the
+	// guest's email otherwise.
+	var activityGuestEmail *string
+	if req.CustomerUserID == nil {
+		activityGuestEmail = &req.GuestEmail
+	}
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO customer_activity (id, guest_email, activity_type, market_id, listing_id, request_id, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		uuid.New(), req.GuestEmail, ActivityRequestSubmitted, req.MarketID, req.ListingID, req.ID, req.CreatedAt,
+		INSERT INTO customer_activity (id, user_id, guest_email, activity_type, market_id, listing_id, request_id, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		uuid.New(), req.CustomerUserID, activityGuestEmail, ActivityRequestSubmitted, req.MarketID, req.ListingID, req.ID, req.CreatedAt,
 	); err != nil {
 		return Record{}, false, fmt.Errorf("insert customer activity: %w", err)
 	}
@@ -176,8 +215,58 @@ func (s *PostgresStore) Create(ctx context.Context, req NewRequest) (Record, boo
 		return Record{}, false, fmt.Errorf("insert outbox event: %w", err)
 	}
 
+	rec := Record{ID: req.ID, Reference: req.Reference, Status: req.Status, RequestHash: req.RequestHash, CreatedAt: req.CreatedAt}
+	if req.Appointment != nil {
+		if s.appointments == nil {
+			return Record{}, false, errors.New("no appointment writer is configured")
+		}
+		// Same transaction: the request and its appointment commit together.
+		// A taken appointment reference fails the whole transaction and is
+		// reported as ErrReferenceCollision; the service retries with new ones.
+		if err := s.appointments(ctx, tx, req); err != nil {
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation && pgErr.ConstraintName == appointmentReferenceConstraint {
+				return Record{}, false, ErrReferenceCollision
+			}
+			return Record{}, false, fmt.Errorf("insert appointment: %w", err)
+		}
+		rec.Appointment = &AppointmentRef{ID: req.Appointment.ID, Reference: req.Appointment.Reference}
+	}
+
 	if err := tx.Commit(ctx); err != nil {
 		return Record{}, false, fmt.Errorf("commit: %w", err)
 	}
-	return Record{ID: req.ID, Reference: req.Reference, Status: req.Status, RequestHash: req.RequestHash, CreatedAt: req.CreatedAt}, true, nil
+	return rec, true, nil
+}
+
+// StayOf builds the stay of a stored request from its nullable columns
+// (dates as YYYY-MM-DD); nil unless all three are set.
+func StayOf(checkIn, checkOut *string, guests *int) *StayDetails {
+	if checkIn == nil || checkOut == nil || guests == nil {
+		return nil
+	}
+	stay := &StayDetails{CheckIn: *checkIn, CheckOut: *checkOut, Guests: *guests}
+	from, errFrom := time.Parse("2006-01-02", *checkIn)
+	to, errTo := time.Parse("2006-01-02", *checkOut)
+	if errFrom == nil && errTo == nil {
+		stay.Nights = int(to.Sub(from).Hours() / 24)
+	}
+	return stay
+}
+
+func uuidStrings(ids []uuid.UUID) []string {
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = id.String()
+	}
+	return out
+}
+
+// IsDirectSeller implements Store.
+//
+// NOTE: compiled but not yet exercised against a real database.
+func (s *PostgresStore) IsDirectSeller(ctx context.Context, userID uuid.UUID) (bool, error) {
+	var ok bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM listings WHERE seller_user_id = $1)`, userID).Scan(&ok)
+	return ok, err
 }

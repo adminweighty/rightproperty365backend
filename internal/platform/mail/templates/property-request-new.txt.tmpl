@@ -1,0 +1,20 @@
+{{define "subject"}}New property request: {{.Reference}}{{end}}
+{{define "heading"}}New property request{{end}}
+{{define "button"}}Open your inbox{{end}}
+{{define "why"}}You are receiving this because a request was routed to you on RightProperty365.{{end}}
+{{define "body"}}{{if .Name}}Hello {{.Name}},{{else}}Hello,{{end}}
+
+A customer has sent a request about one of your listings.
+
+Reference: {{.Reference}}
+{{if .ListingTitle}}Property: {{.ListingTitle}}
+{{end}}{{if .ListingRef}}Listing reference: {{.ListingRef}}
+{{end}}{{if .RequestType}}Request: {{.RequestType}}
+{{end}}{{if .Stay}}Stay: {{.Stay}}
+{{end}}Received: {{date .When}}
+
+
+{{if .Preview}}Message preview:
+  {{.Preview}}{{end}}
+
+The full message and the customer's contact details are in your inbox. They are not included in this email.{{end}}

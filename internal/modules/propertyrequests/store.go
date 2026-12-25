@@ -39,6 +39,18 @@ type Store interface {
 	// returned with created=false. ErrReferenceCollision means the reference
 	// is taken and the caller should retry with a new one.
 	Create(ctx context.Context, req NewRequest) (rec Record, created bool, err error)
+
+	// WorkStore is everything that happens after a request was received:
+	// the inbox, the lead stage, internal notes, the customer's own history
+	// and the routing exceptions (see work.go).
+	WorkStore
+
+	// FunnelStore reads the cohort of a lead funnel report (funnel.go).
+	FunnelStore
+
+	// IsDirectSeller reports whether the user is the direct seller of at
+	// least one listing (in any status).
+	IsDirectSeller(ctx context.Context, userID uuid.UUID) (bool, error)
 }
 
 // timelineEvent is one row of request_timeline.
@@ -70,6 +82,10 @@ func outboxPayload(req NewRequest) ([]byte, error) {
 	}
 	if req.Recipient != nil {
 		payload["recipient_type"] = req.Recipient.Type
+	}
+	// The campaign (API 0.58.0), for the analytics enquiry_submit event.
+	if !req.Campaign.Empty() {
+		payload["campaign"] = req.Campaign
 	}
 	return json.Marshal(payload)
 }
