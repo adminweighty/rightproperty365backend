@@ -28,7 +28,9 @@ type MemorySources struct {
 	Leases        func() []Row
 	Agreements    func() []Row
 	Subscriptions func() []subscriptions.Subscription
-	Now           func() time.Time
+	// Invoices feed the invoice figures of KPIs (API 0.82.0).
+	Invoices func() []InvoiceRow
+	Now      func() time.Time
 }
 
 // MemoryStore computes the reports from MemorySources.

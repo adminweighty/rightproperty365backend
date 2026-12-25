@@ -476,6 +476,27 @@ func TestAdminReports(t *testing.T) {
 	if sum.Listings.Total == 0 || sum.Subscriptions.Total != 1 || len(sum.Revenue) != 1 || sum.Revenue[0].Total != "30.00" || sum.Revenue[0].CurrencyCode != "USD" {
 		t.Fatalf("summary: %s", rec.Body)
 	}
+	// The BRD section 9 figures (API 0.82.0): published listings have a median age; nothing is relisted in the samples.
+	kpis := decode[struct {
+		KPIs struct {
+			Listings struct {
+				Expired             int      `json:"expired"`
+				Relisted            int      `json:"relisted"`
+				RelistRate          *float64 `json:"relist_rate"`
+				PublishedNow        int      `json:"published_now"`
+				MedianDaysPublished *float64 `json:"median_days_published"`
+			} `json:"listings"`
+			Invoices *struct {
+				Issued  int `json:"issued"`
+				Paid    int `json:"paid"`
+				Overdue int `json:"overdue"`
+			} `json:"invoices"`
+		} `json:"kpis"`
+	}](t, rec).KPIs
+	if kpis.Listings.PublishedNow == 0 || kpis.Listings.MedianDaysPublished == nil || kpis.Invoices == nil ||
+		(kpis.Listings.Expired == 0) != (kpis.Listings.RelistRate == nil) {
+		t.Fatalf("kpis: %s", rec.Body)
+	}
 	wantError(t, e.get("/v1/admin/reports/summary?from=2026-12-01&to=2026-11-01", finance), http.StatusBadRequest, "VALIDATION_FAILED")
 	wantError(t, e.get("/v1/admin/reports/summary?market=QQ", finance), http.StatusBadRequest, "VALIDATION_FAILED")
 

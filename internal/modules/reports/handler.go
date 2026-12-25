@@ -157,6 +157,31 @@ type summaryView struct {
 	Agreements        sectionView  `json:"agreements"`
 	Subscriptions     sectionView  `json:"subscriptions"`
 	Revenue           []amountView `json:"revenue"`
+	// KPIs are new in 0.82.0 (BRD section 9).
+	KPIs kpisView `json:"kpis"`
+}
+
+type kpisView struct {
+	Listings listingKPIsView `json:"listings"`
+	Invoices invoiceKPIsView `json:"invoices"`
+}
+
+// listingKPIsView: expired and relisted are of the range; published_now and
+// median_days_published are as of now. relist_rate is relisted / expired (0
+// to 1), null when nothing expired; the median is null with nothing published.
+type listingKPIsView struct {
+	Expired             int      `json:"expired"`
+	Relisted            int      `json:"relisted"`
+	RelistRate          *float64 `json:"relist_rate"`
+	PublishedNow        int      `json:"published_now"`
+	MedianDaysPublished *float64 `json:"median_days_published"`
+}
+
+// invoiceKPIsView: issued and paid are of the range; overdue is as of now.
+type invoiceKPIsView struct {
+	Issued  int `json:"issued"`
+	Paid    int `json:"paid"`
+	Overdue int `json:"overdue"`
 }
 
 // Summary handles GET /v1/admin/reports/summary.
@@ -198,6 +223,16 @@ func (h *Handler) Summary(w http.ResponseWriter, r *http.Request) {
 			v.MarketCode = &code
 		}
 		out.Revenue = append(out.Revenue, v)
+	}
+	k, err := h.store.KPIs(ctx, rng)
+	if err != nil {
+		httpx.WriteInternalError(w, r, h.logger, err)
+		return
+	}
+	out.KPIs = kpisView{
+		Listings: listingKPIsView{Expired: k.Expired, Relisted: k.Relisted, RelistRate: k.RelistRate(), PublishedNow: k.PublishedNow,
+			MedianDaysPublished: k.MedianDaysPublished},
+		Invoices: invoiceKPIsView{Issued: k.InvoicesIssued, Paid: k.InvoicesPaid, Overdue: k.InvoicesOverdue},
 	}
 	private(w)
 	httpx.WriteJSON(w, http.StatusOK, out)

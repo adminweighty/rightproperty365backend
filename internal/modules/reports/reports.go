@@ -114,6 +114,9 @@ type Store interface {
 	Agreements(ctx context.Context, r Range) ([]Count, error)
 	Subscriptions(ctx context.Context, r Range) ([]Count, error)
 	Revenue(ctx context.Context, r Range) ([]Amount, error)
+	// KPIs are the relist, days-published, expiry and invoice figures (API
+	// 0.82.0, kpis.go).
+	KPIs(ctx context.Context, r Range) (KPIs, error)
 
 	// The exports call start once with the number of matching rows, then
 	// each for at most limit of them, newest first.
