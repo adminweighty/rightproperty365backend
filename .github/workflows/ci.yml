@@ -33,8 +33,41 @@ jobs:
       - name: go vet
         run: go vet ./...
 
+      # Without a database: the PostgreSQL-backed tests run in database-tests below.
       - name: go test
         run: go test -race ./...
 
       - name: go build
         run: go build ./...
+
+  # The store contract tests and every test that needs a real database skip
+  # themselves without RP365_TEST_DATABASE_URL, so the job above never ran
+  # them. This job gives them a throwaway PostgreSQL (the version staging
+  # runs). One package at a time: they share the one database.
+  database-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: rp365_test
+          # A throwaway database on the runner's own network: no password to keep.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d rp365_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: go test with PostgreSQL
+        env:
+          RP365_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/rp365_test?sslmode=disable
+        run: go test -p 1 -count=1 ./...
