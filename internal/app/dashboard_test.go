@@ -133,7 +133,7 @@ func TestMyDashboard(t *testing.T) {
 		if d.Capabilities.ReceivesRequests || d.Capabilities.ManagesListings || d.Capabilities.ManagesAppointments || d.Capabilities.SeesTeam {
 			t.Fatalf("a seeker has professional capabilities: %+v", d.Capabilities)
 		}
-		if d.counter("my_requests.total") != 2 || d.counter("my_requests.open") != 2 || d.counter("my_requests.status.RECEIVED") != 2 ||
+		if d.counter("my_requests.total") != 2 || d.counter("my_requests.open") != 2 || d.counter("my_requests.status.SENT") != 2 ||
 			d.counter("my_appointments.upcoming") != 1 || d.counter("my_appointments.needs_reply") != 0 {
 			t.Fatalf("seeker counters: %+v", d.Counters)
 		}
@@ -144,7 +144,7 @@ func TestMyDashboard(t *testing.T) {
 			}
 		}
 		if len(d.Recent.MyRequests) != 2 || len(d.Recent.ReceivedRequests) != 0 || len(d.Recent.Appointments) != 1 ||
-			d.Recent.Appointments[0]["side"] != "CUSTOMER" || d.Recent.MyRequests[0]["status"] != "RECEIVED" {
+			d.Recent.Appointments[0]["side"] != "CUSTOMER" || d.Recent.MyRequests[0]["status"] != "SENT" {
 			t.Fatalf("seeker recent: %+v", d.Recent)
 		}
 		if !d.action("FIND_A_PROPERTY") || len(d.NextActions) != 1 || d.NextActions[0].Target != dashboard.TargetSearch || d.NeedsAttention != 0 {
@@ -212,7 +212,7 @@ func TestMyDashboard(t *testing.T) {
 		if d.counter("requests.new") != 1 || d.counter("requests.open") != 2 || d.counter("requests.stage.FOLLOW_UP_REQUIRED") != 1 || !d.action("FOLLOW_UP_REQUESTS") {
 			t.Fatalf("after a move: %+v", d.Counters)
 		}
-		if got := e.dashboard(consumer); got.counter("my_requests.status.IN_PROGRESS") != 1 || got.counter("my_requests.status.RECEIVED") != 1 {
+		if got := e.dashboard(consumer); got.counter("my_requests.status.IN_PROGRESS") != 1 || got.counter("my_requests.status.SENT") != 1 {
 			t.Fatalf("the customer's counters: %+v", got.Counters)
 		}
 	})

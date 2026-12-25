@@ -146,8 +146,8 @@ func (s *MemoryStore) ListByCustomer(_ context.Context, f CustomerFilter) ([]Sto
 			continue
 		}
 		r := s.stored(req)
-		counts[r.Stage]++
-		if f.Stages == nil || slices.Contains(f.Stages, r.Stage) {
+		counts[r.customerKey()]++
+		if f.Stages == nil || slices.Contains(f.Stages, r.customerKey()) {
 			kept = append(kept, r)
 		}
 	}

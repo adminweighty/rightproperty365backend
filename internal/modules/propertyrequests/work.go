@@ -82,10 +82,13 @@ func NextStages(stage string) []string { return slices.Clone(stageMoves[stage]) 
 
 // Customer statuses: what the person who sent a request is told about it.
 // They are derived from the lead stage and say nothing about who handles the
-// request or how. A request that could not be routed is still RECEIVED to its
-// customer (see StatusReceived).
+// request or how. Since API 0.78.0 (FR-064) a request that reached an agent
+// or seller and has not been touched is SENT; RECEIVED is left for a request
+// that could not be routed and that operations have not dealt with yet
+// (staff see that one as "Unable to route").
 const (
 	CustomerReceived         = "RECEIVED"
+	CustomerSent             = "SENT"
 	CustomerInProgress       = "IN_PROGRESS"
 	CustomerResponded        = "RESPONDED"
 	CustomerViewingScheduled = "VIEWING_SCHEDULED"
@@ -94,6 +97,7 @@ const (
 
 var customerLabels = map[string]string{
 	CustomerReceived:         "Received",
+	CustomerSent:             "Sent to agent or seller",
 	CustomerInProgress:       "In progress",
 	CustomerResponded:        "Responded",
 	CustomerViewingScheduled: "Viewing scheduled",
@@ -102,7 +106,7 @@ var customerLabels = map[string]string{
 
 // CustomerStatuses returns every customer status in order.
 func CustomerStatuses() []string {
-	return []string{CustomerReceived, CustomerInProgress, CustomerResponded, CustomerViewingScheduled, CustomerClosed}
+	return []string{CustomerReceived, CustomerSent, CustomerInProgress, CustomerResponded, CustomerViewingScheduled, CustomerClosed}
 }
 
 // CustomerStatusLabel is the wording shown for a customer status.
@@ -113,9 +117,48 @@ func CustomerStatusLabel(status string) string {
 	return status
 }
 
-// CustomerStatus maps a lead stage to what the customer is told.
+// customerUnrouted stands in for the lead stage of a request that could not
+// be routed and has not been dealt with. It is not a stage: it exists so
+// that the customer's list can count and filter such requests apart.
+const customerUnrouted = "UNROUTED"
+
+// UnableToRouteLabel is what staff are shown for such a request.
+const UnableToRouteLabel = "Unable to route"
+
+// customerKeys returns every key CustomerStatus understands.
+func customerKeys() []string { return append(Stages(), customerUnrouted) }
+
+// customerKey is the key of r for CustomerStatus: its stage, or
+// customerUnrouted.
+func (r StoredRequest) customerKey() string {
+	if r.Status == StatusRoutingException && r.ResolvedAt == nil {
+		return customerUnrouted
+	}
+	return r.Stage
+}
+
+// CustomerStatus is what the customer of r is told.
+func (r StoredRequest) CustomerStatus() string { return CustomerStatus(r.customerKey()) }
+
+// CustomerStatusLabel is the wording of r's customer status: a sent request
+// names the kind of recipient, never the recipient.
+func (r StoredRequest) CustomerStatusLabel() string {
+	status := r.CustomerStatus()
+	if status == CustomerSent && r.Recipient != nil {
+		if r.Recipient.Type == RecipientSeller {
+			return "Sent to seller"
+		}
+		return "Sent to agent"
+	}
+	return CustomerStatusLabel(status)
+}
+
+// CustomerStatus maps a lead stage to what the customer is told. Anything
+// that is not a stage (customerUnrouted) is RECEIVED.
 func CustomerStatus(stage string) string {
 	switch stage {
+	case StageNewEnquiry:
+		return CustomerSent
 	case StageAssigned, StageViewingRequested, StageFollowUpRequired:
 		return CustomerInProgress
 	case StageContacted:
@@ -128,14 +171,15 @@ func CustomerStatus(stage string) string {
 	return CustomerReceived
 }
 
-// stagesOfCustomerStatuses returns the lead stages behind the given customer
-// statuses (nil when statuses is empty: no filter).
+// stagesOfCustomerStatuses returns the keys (lead stages and
+// customerUnrouted) behind the given customer statuses (nil when statuses
+// is empty: no filter).
 func stagesOfCustomerStatuses(statuses []string) []string {
 	if len(statuses) == 0 {
 		return nil
 	}
 	var out []string
-	for _, stage := range Stages() {
+	for _, stage := range customerKeys() {
 		if slices.Contains(statuses, CustomerStatus(stage)) {
 			out = append(out, stage)
 		}
@@ -320,7 +364,9 @@ type InboxPage struct {
 // CustomerFilter selects one page of the requests an account sent.
 type CustomerFilter struct {
 	UserID uuid.UUID
-	Stages []string // nil: every stage
+	// Stages are customer keys (StoredRequest.customerKey): lead stages and
+	// customerUnrouted. nil: everything.
+	Stages []string
 	Limit  int
 	Offset int
 }

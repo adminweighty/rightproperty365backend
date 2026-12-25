@@ -216,13 +216,13 @@ func TestWorkingAPropertyRequest(t *testing.T) {
 
 		detail := e.get("/v1/me/property-requests/"+id, consumer)
 		wantStatus(t, detail, http.StatusOK)
-		// Received, responded, closed (converted), in progress (follow-up),
+		// Received, sent on, responded, closed (converted), in progress (follow-up),
 		// responded again: the CONVERTED -> CLOSED move changed nothing for the customer.
 		var statuses []string
 		for _, entry := range list(requestOf(t, detail), "timeline") {
 			statuses = append(statuses, entry.(obj)["status"].(string))
 		}
-		if strings.Join(statuses, ",") != "RECEIVED,RESPONDED,CLOSED,IN_PROGRESS,RESPONDED" {
+		if strings.Join(statuses, ",") != "RECEIVED,SENT,RESPONDED,CLOSED,IN_PROGRESS,RESPONDED" {
 			t.Fatalf("customer timeline = %v", statuses)
 		}
 		for _, body := range []string{rec.Body.String(), detail.Body.String()} {
@@ -266,7 +266,7 @@ func TestWorkingAPropertyRequest(t *testing.T) {
 		}
 
 		// The status filter.
-		for query, want := range map[string]int{"status=RESPONDED": 1, "status=RECEIVED": 1, "status=RECEIVED,RESPONDED": 2, "status=CLOSED&status=IN_PROGRESS": 0} {
+		for query, want := range map[string]int{"status=RESPONDED": 1, "status=SENT": 1, "status=RECEIVED": 0, "status=SENT,RESPONDED": 2, "status=CLOSED&status=IN_PROGRESS": 0} {
 			if n := len(list(decode[obj](t, e.get("/v1/me/property-requests?"+query, consumer)), "items")); n != want {
 				t.Fatalf("%s: %d items, want %d", query, n, want)
 			}
@@ -574,5 +574,70 @@ func TestUnansweredRequestQueue(t *testing.T) {
 	}
 	if item, _ := find("?page_size=100", withCookie(e.platformAdmin("gb.admin@example.test", auth.PlatformMarketAdmin, "GB"))); item != nil {
 		t.Fatal("another market's administrator sees the request")
+	}
+}
+
+// FR-064 (API 0.78.0): a routed request is "Sent to agent" or "Sent to
+// seller" to its customer; one nobody could receive stays "Received" for
+// the customer and is "Unable to route" to staff.
+func TestCustomerRequestStatuses(t *testing.T) {
+	e := newEnv(t)
+	c := newCast(e)
+	consumer := c.as(identity.SeedConsumerEmail)
+	org := propertyrequests.SeedOrganisationID
+	e.requests.PutListing(propertyrequests.Listing{
+		ID: propertyrequests.SeedListingID(32), MarketID: markets.ZimbabweID, Status: propertyrequests.ListingStatusPublished,
+		OrganisationID: &org, OrganisationEligible: false,
+	})
+	routed := e.sent(asCustomer(e.propertyRequest(1)), consumer)
+	stuck := e.sent(asCustomer(e.propertyRequest(32)), consumer)
+
+	mine := func(id string) obj {
+		t.Helper()
+		rec := e.get("/v1/me/property-requests/"+id, consumer)
+		wantStatus(t, rec, http.StatusOK)
+		return requestOf(t, rec)
+	}
+	statuses := func(r obj) string {
+		var out []string
+		for _, entry := range list(r, "timeline") {
+			out = append(out, entry.(obj)["status"].(string))
+		}
+		return strings.Join(out, ",")
+	}
+	if r := mine(routed); r["status"] != "SENT" || r["status_label"] != "Sent to agent" || statuses(r) != "RECEIVED,SENT" {
+		t.Fatalf("routed: %v", r)
+	}
+	if r := mine(stuck); r["status"] != "RECEIVED" || r["status_label"] != "Received" || statuses(r) != "RECEIVED" {
+		t.Fatalf("unroutable: %v", r)
+	}
+
+	// The list filters and counts the two apart.
+	page := func(query string) obj {
+		t.Helper()
+		rec := e.get("/v1/me/property-requests"+query, consumer)
+		wantStatus(t, rec, http.StatusOK)
+		return decode[obj](t, rec)
+	}
+	for status, want := range map[string]string{"SENT": routed, "RECEIVED": stuck} {
+		items := list(page("?status="+status), "items")
+		if len(items) != 1 || items[0].(obj)["request_id"] != want {
+			t.Fatalf("status=%s: %v", status, items)
+		}
+	}
+	if got := page("")["total"]; got != float64(2) {
+		t.Fatalf("all: %v", got)
+	}
+
+	// Staff see "Unable to route"; once it is passed on the customer sees it sent.
+	super := e.admin()
+	items := list(decode[obj](t, e.get("/v1/admin/routing-exceptions", withCookie(super))), "items")
+	if len(items) != 1 || items[0].(obj)["status_label"] != "Unable to route" {
+		t.Fatalf("queue: %v", items)
+	}
+	wantStatus(t, e.post("/v1/admin/routing-exceptions/"+stuck+"/assign",
+		obj{"organisation_id": devseed.SampleEstates.ID.String(), "user_id": identity.SeedAgentUserID.String()}, browser(super)), http.StatusOK)
+	if r := mine(stuck); r["status"] != "IN_PROGRESS" || !strings.HasPrefix(statuses(r), "RECEIVED,SENT") {
+		t.Fatalf("after it was passed on: %v", r)
 	}
 }

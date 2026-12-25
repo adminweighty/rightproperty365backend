@@ -632,10 +632,9 @@ type CustomerView struct {
 }
 
 func customerView(r StoredRequest, names map[uuid.UUID]InboxListing) CustomerView {
-	status := CustomerStatus(r.Stage)
 	return CustomerView{
 		RequestID: r.ID, Reference: r.Reference, ListingID: r.ListingID, Listing: listingOf(names, r.ListingID),
-		RequestType: r.RequestType, Status: status, StatusLabel: CustomerStatusLabel(status),
+		RequestType: r.RequestType, Status: r.CustomerStatus(), StatusLabel: r.CustomerStatusLabel(),
 		Message: r.Message, PreferredContactMethod: r.PreferredContactMethod, PreferredSlotUTC: r.PreferredSlot,
 		Stay: r.Stay, CreatedAt: r.CreatedAt,
 		MessageCount: r.MessageCount, LastMessageAt: r.LastMessageAt, UnreadReply: r.UnreadReply(), CanReply: r.CanCustomerReply(),
@@ -643,12 +642,28 @@ func customerView(r StoredRequest, names map[uuid.UUID]InboxListing) CustomerVie
 }
 
 // customerTimeline is the part of a request's history its customer may see:
-// that it was received, and each time the status in THEIR terms changed.
-// Stage moves that do not change that status, notes, routing and the people
-// involved are all left out.
+// that it was received, that it was sent on (API 0.78.0: at once when it was
+// routed, later when operations passed it on), and each time the status in
+// THEIR terms changed after that. Stage moves that do not change that
+// status, notes and the people involved are all left out.
 func customerTimeline(r StoredRequest, entries []TimelineEntry) []customerTimelineView {
 	out := []customerTimelineView{{Event: "RECEIVED", Status: CustomerReceived, StatusLabel: CustomerStatusLabel(CustomerReceived), At: r.CreatedAt}}
 	current := CustomerReceived
+	if r.customerKey() != customerUnrouted {
+		sentAt := r.CreatedAt
+		for _, e := range entries {
+			if e.EventType == TimelineRerouted || e.EventType == TimelineExceptionResolved {
+				sentAt = e.At
+				break
+			}
+		}
+		current = CustomerSent
+		sent := customerTimelineView{Event: "STATUS_CHANGED", Status: CustomerSent, StatusLabel: CustomerStatusLabel(CustomerSent), At: sentAt}
+		if r.CustomerStatus() == CustomerSent {
+			sent.StatusLabel = r.CustomerStatusLabel()
+		}
+		out = append(out, sent)
+	}
 	for _, e := range entries {
 		if e.EventType != TimelineStageChanged {
 			continue
@@ -846,8 +861,10 @@ type exceptionView struct {
 	Contact                InboxContact  `json:"contact"`
 	Stay                   *StayDetails  `json:"stay"`
 	CreatedAt              time.Time     `json:"created_at"`
-	// State is OPEN or RESOLVED.
+	// State is OPEN or RESOLVED. StatusLabel (API 0.78.0) is what staff call
+	// the request: "Unable to route" while open, "Dealt with" after.
 	State          string     `json:"state"`
+	StatusLabel    string     `json:"status_label"`
 	ResolvedAt     *time.Time `json:"resolved_at"`
 	ResolutionNote *string    `json:"resolution_note"`
 }
@@ -864,10 +881,10 @@ func (h *Handler) exceptionViews(ctx context.Context, stored []StoredRequest) ([
 			RequestID: s.ID, Reference: s.Reference, ListingID: s.ListingID, Listing: listingOf(names, s.ListingID),
 			RequestType: s.RequestType, Message: s.Message, PreferredContactMethod: s.PreferredContactMethod,
 			Contact: item.Contact, Stay: s.Stay, CreatedAt: s.CreatedAt,
-			State: ExceptionOpen, ResolvedAt: s.ResolvedAt, ResolutionNote: optional(s.ResolutionNote),
+			State: ExceptionOpen, StatusLabel: UnableToRouteLabel, ResolvedAt: s.ResolvedAt, ResolutionNote: optional(s.ResolutionNote),
 		}
 		if s.ResolvedAt != nil {
-			v.State = ExceptionResolved
+			v.State, v.StatusLabel = ExceptionResolved, "Dealt with"
 		}
 		out = append(out, v)
 	}

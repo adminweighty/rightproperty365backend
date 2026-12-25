@@ -34,6 +34,9 @@ const requestColumns = `pr.id, pr.reference, pr.market_id, pr.listing_id, pr.req
 	COALESCE(pr.utm_source, ''), COALESCE(pr.utm_medium, ''), COALESCE(pr.utm_campaign, ''),
 	pr.unanswered_reminded_at, pr.unanswered_escalated_at`
 
+// customerKeySQL is StoredRequest.customerKey in SQL.
+const customerKeySQL = `(CASE WHEN pr.status = 'ROUTING_EXCEPTION' AND pr.exception_resolved_at IS NULL THEN 'UNROUTED' ELSE pr.stage END)`
+
 const requestFrom = ` FROM property_requests pr LEFT JOIN users u ON u.id = pr.customer_user_id `
 
 func utcPtr(t *time.Time) *time.Time {
@@ -192,7 +195,7 @@ func (s *PostgresStore) GetRequest(ctx context.Context, id uuid.UUID) (StoredReq
 // ListByCustomer implements Store.
 func (s *PostgresStore) ListByCustomer(ctx context.Context, f CustomerFilter) ([]StoredRequest, int, map[string]int, error) {
 	counts, total := map[string]int{}, 0
-	rows, err := s.pool.Query(ctx, `SELECT stage, count(*) FROM property_requests WHERE customer_user_id = $1 GROUP BY stage`, f.UserID)
+	rows, err := s.pool.Query(ctx, `SELECT `+customerKeySQL+`, count(*) FROM property_requests pr WHERE pr.customer_user_id = $1 GROUP BY 1`, f.UserID)
 	if err != nil {
 		return nil, 0, nil, fmt.Errorf("count stages: %w", err)
 	}
@@ -214,14 +217,14 @@ func (s *PostgresStore) ListByCustomer(ctx context.Context, f CustomerFilter) ([
 	}
 	stages := f.Stages
 	if stages == nil {
-		stages = Stages()
+		stages = customerKeys()
 	}
 	limit := f.Limit
 	if limit <= 0 {
 		limit = MaxPageSize
 	}
 	items, err := collectRequests(s.pool.Query(ctx, `SELECT `+requestColumns+requestFrom+`
-		WHERE pr.customer_user_id = $1 AND pr.stage = ANY($2::text[])
+		WHERE pr.customer_user_id = $1 AND `+customerKeySQL+` = ANY($2::text[])
 		ORDER BY pr.created_at DESC, pr.id DESC LIMIT $3 OFFSET $4`, f.UserID, stages, limit, max(f.Offset, 0)))
 	if err != nil {
 		return nil, 0, nil, fmt.Errorf("list requests: %w", err)
