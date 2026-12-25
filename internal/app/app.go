@@ -720,6 +720,7 @@ func NewRouter(d Deps) (http.Handler, error) {
 	reviewsH := reviews.NewHandler(ReviewsService(ReviewsDeps{Store: d.Reviews, Tenancies: tenancySvc, Directory: d.Directory,
 		Maintenance: d.Maintenance, Enquiries: d.Enquiries, Logger: logger, Now: d.Now}), logger)
 	appointmentsH := appointments.NewHandler(appointmentsSvc, inboxCounts{requests: requestsSvc, enquiries: enquiriesSvc}, logger)
+	appointmentsH.SetRequests(requestsSvc)
 	appointmentsH.SetCalendar(appointments.CalendarConfig{PublicWebURL: cfg.PublicWebURL, Organizer: ics.Organizer(cfg.EmailFrom)})
 	appointmentLimiter := httpx.NewRateLimiter(appointmentsPerMinute, appointmentsBurst)
 	authn := auth.NewMiddleware(identitySvc, cfg.CORSAllowedOrigins, logger)
@@ -1852,6 +1853,11 @@ func NewRouter(d Deps) (http.Handler, error) {
 			// Giving a request to a member, or back to the organisation
 			// inbox: the organisation's OWNER and MANAGER only.
 			r.With(requestWorkLimiter.Middleware).Post("/{id}/assign", requestsH.Assign)
+			// Proposing a viewing time from a request that has no appointment
+			// (API 0.77.0, FR-063): whoever may work the request. The
+			// customer answers through /v1/me/appointments.
+			r.Get("/{id}/viewing", appointmentsH.RequestViewing)
+			r.With(requestWorkLimiter.Middleware).Post("/{id}/viewing", appointmentsH.ProposeViewing)
 			// Replying to the customer (API 0.46.0): whoever may work the
 			// request; a first reply moves NEW/ASSIGNED to CONTACTED.
 			r.Get("/{id}/messages", requestsH.ProfessionalMessages)

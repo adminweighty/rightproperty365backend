@@ -40,6 +40,12 @@ type Store interface {
 	// it is returned with created=false. ErrReferenceCollision means the
 	// reference is taken and the caller should retry with a new one.
 	Create(ctx context.Context, a Appointment, entry TimelineEntry) (stored Appointment, created bool, err error)
+	// CreateProposed stores an appointment the professional proposed from a
+	// request (propose.go), with its entry and APPOINTMENT_RESCHEDULE_REQUESTED.
+	// ErrRequestHasAppointment when the request already has one.
+	CreateProposed(ctx context.Context, a Appointment, entry TimelineEntry) (Appointment, error)
+	// ForRequest returns the appointment of a property request, or ErrNotFound.
+	ForRequest(ctx context.Context, requestID uuid.UUID) (Appointment, error)
 
 	// Get returns the appointment, or ErrNotFound.
 	Get(ctx context.Context, id uuid.UUID) (Appointment, error)

@@ -45,6 +45,8 @@ type Handler struct {
 	logger *slog.Logger
 	// calendar configures the calendar downloads (SetCalendar).
 	calendar CalendarConfig
+	// requests enables proposing a time from a request (SetRequests).
+	requests Requests
 }
 
 // NewHandler builds the handler. inbox may be nil (the summary then reports
@@ -305,6 +307,16 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, r, http.StatusNotFound, CodeServiceNotFound, "This consultation service does not exist.", nil)
 	case errors.Is(err, ErrTooManyServices):
 		httpx.WriteError(w, r, http.StatusConflict, CodeTooManyServices, "You already offer the most active services allowed. Archive one first.", nil)
+	case errors.Is(err, ErrRequestNotFound):
+		httpx.WriteError(w, r, http.StatusNotFound, CodeRequestNotFound, "This request does not exist.", nil)
+	case errors.Is(err, ErrRequestHasAppointment):
+		httpx.WriteError(w, r, http.StatusConflict, CodeRequestHasAppointment,
+			"This request already has an appointment. Open it to propose another time.", nil)
+	case errors.Is(err, ErrCustomerHasNoAccount):
+		httpx.WriteError(w, r, http.StatusConflict, CodeCustomerHasNoAccount,
+			"This customer sent the request without an account, so they cannot answer a proposed time here. Reply to them instead.", nil)
+	case errors.Is(err, ErrRequestClosed):
+		httpx.WriteError(w, r, http.StatusConflict, CodeRequestClosed, "This request is closed, so a time cannot be proposed for it.", nil)
 	case errors.Is(err, ErrIdempotencyConflict):
 		httpx.WriteError(w, r, http.StatusConflict, CodeIdempotencyConflict, "This idempotency key was already used for a different appointment.", nil)
 	default:

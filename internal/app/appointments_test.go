@@ -941,3 +941,63 @@ func TestSampleAppointments(t *testing.T) {
 	// The sample reschedule can be accepted by the customer.
 	c.mustAct(identity.SeedConsumerEmail, "/v1/me/appointments/"+devseed.SampleAppointmentID(3).String()+"/accept", nil)
 }
+
+// FR-063 (API 0.77.0): the side that received a request without a preferred
+// time proposes one; the customer accepts or declines it as any proposal.
+func TestProposeViewingFromRequest(t *testing.T) {
+	e := newEnv(t)
+	c := newCast(e)
+	consumer, agent := identity.SeedConsumerEmail, identity.SeedAgentEmail
+	path := func(id string) string { return "/v1/agent/property-requests/" + id + "/viewing" }
+
+	own := e.sent(asCustomer(e.propertyRequest(1)), c.as(consumer))
+	guest := e.sent(e.propertyRequest(1))
+
+	// Who may: the receiving side only.
+	wantError(t, e.get(path(own)), http.StatusUnauthorized, httpx.CodeUnauthenticated)
+	wantError(t, e.get(path(own), c.as(consumer)), http.StatusForbidden, httpx.CodeForbidden)
+	wantError(t, e.get(path(own), c.as(devseed.EstatesAgent2Email)), http.StatusNotFound, appointments.CodeRequestNotFound)
+
+	state := decode[obj](t, e.get(path(own), c.as(agent)))
+	if state["can_propose"] != true || state["appointment"] != nil {
+		t.Fatalf("before: %v", state)
+	}
+	// A guest cannot answer a proposal.
+	if state := decode[obj](t, e.get(path(guest), c.as(agent))); state["can_propose"] != false || state["reason"] != appointments.CodeCustomerHasNoAccount {
+		t.Fatalf("guest request: %v", state)
+	}
+	wantError(t, e.post(path(guest), obj{"start_utc": e.slot(48 * time.Hour)}, c.as(agent)), http.StatusConflict, appointments.CodeCustomerHasNoAccount)
+
+	wantStatus(t, e.post(path(own), obj{"start_utc": "yesterday"}, c.as(agent)), http.StatusBadRequest)
+	rec := e.post(path(own), obj{"start_utc": e.slot(48 * time.Hour), "location_note": "At the gate", "note": "Saturday suits the owner."}, c.as(agent))
+	wantStatus(t, rec, http.StatusCreated)
+	made := decode[apptOne](t, rec).Appointment
+	if made.Status != "RESCHEDULE_REQUESTED" {
+		t.Fatalf("status = %s", made.Status)
+	}
+	// Once only; the request counts as answered.
+	wantError(t, e.post(path(own), obj{"start_utc": e.slot(72 * time.Hour)}, c.as(agent)), http.StatusConflict, appointments.CodeRequestHasAppointment)
+	if got := requestOf(t, e.get("/v1/agent/property-requests/"+own, c.as(agent))); got["stage"] != propertyrequests.StageContacted {
+		t.Fatalf("stage = %v", got["stage"])
+	}
+	if state := decode[obj](t, e.get(path(own), c.as(agent))); state["can_propose"] != false || state["appointment"] == nil {
+		t.Fatalf("after: %v", state)
+	}
+
+	// The customer sees it and accepts: confirmed at the proposed time.
+	mine := e.get("/v1/me/appointments/"+made.ID, c.as(consumer))
+	wantStatus(t, mine, http.StatusOK)
+	accepted := c.mustAct(consumer, "/v1/me/appointments/"+made.ID+"/accept", nil)
+	if accepted.Status != "CONFIRMED" || !accepted.StartUTC.Equal(made.StartUTC) {
+		t.Fatalf("accepted: %s at %s", accepted.Status, accepted.StartUTC)
+	}
+
+	// Declining is cancelling the proposal.
+	second := e.sent(asCustomer(e.propertyRequest(2)), c.as(consumer))
+	rec = e.post(path(second), obj{"start_utc": e.slot(96 * time.Hour)}, c.as(agent))
+	wantStatus(t, rec, http.StatusCreated)
+	declined := c.mustAct(consumer, "/v1/me/appointments/"+decode[apptOne](t, rec).Appointment.ID+"/cancel", obj{"reason": "I found another place."})
+	if declined.Status != "CANCELLED" {
+		t.Fatalf("declined: %s", declined.Status)
+	}
+}
