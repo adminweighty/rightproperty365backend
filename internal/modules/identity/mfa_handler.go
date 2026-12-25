@@ -65,7 +65,28 @@ func writeNoStore(w http.ResponseWriter, v any) {
 	httpx.WriteJSON(w, http.StatusOK, v)
 }
 
-// MFAStatus handles GET /v1/admin/auth/mfa.
+// LoginMFA handles POST /v1/auth/login/mfa (API 0.79.0): the second factor
+// of an account that set up an authenticator app, on the challenge
+// POST /v1/auth/login/verify answered MFA_REQUIRED for. Exactly one of code
+// and recovery_code. The answer is what the sign-in answers without one.
+func (h *Handler) LoginMFA(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ChallengeID  string          `json:"challenge_id"`
+		Code         json.RawMessage `json:"code"`
+		RecoveryCode string          `json:"recovery_code"`
+	}
+	if !httpx.DecodeJSON(w, r, &in) {
+		return
+	}
+	res, err := h.svc.VerifyMFA(r.Context(), in.ChallengeID, ParseCodeInput(in.Code), in.RecoveryCode, httpx.ClientIP(r))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	h.writeAuth(w, r, res)
+}
+
+// MFAStatus handles GET /v1/admin/auth/mfa and GET /v1/me/mfa.
 func (h *Handler) MFAStatus(w http.ResponseWriter, r *http.Request) {
 	p := auth.FromContext(r.Context())
 	st, err := h.svc.MFAStatusOf(r.Context(), p.UserID)

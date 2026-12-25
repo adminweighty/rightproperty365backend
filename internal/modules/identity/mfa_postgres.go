@@ -205,7 +205,7 @@ func (s *PostgresStore) RecordAdminAudit(ctx context.Context, e adminaudit.Event
 func (s *PostgresStore) MarkLoginChallengeCodeVerified(ctx context.Context, idHash []byte, now, expiresAt time.Time) error {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE sign_in_challenges SET code_verified_at = $2, expires_at = $3
-		WHERE id = $1 AND scope = 'admin' AND consumed_at IS NULL AND code_verified_at IS NULL AND expires_at > $2
+		WHERE id = $1 AND consumed_at IS NULL AND code_verified_at IS NULL AND expires_at > $2
 		  AND attempts < $4 AND mfa_attempts < $4`, idHash, now, expiresAt, SignInCodeMaxAttempts)
 	if err != nil {
 		return err

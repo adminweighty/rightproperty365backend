@@ -1102,6 +1102,9 @@ func NewRouter(d Deps) (http.Handler, error) {
 			r.With(captchaLimiter.Middleware).Get("/captcha", identityH.Captcha)
 			// The second step of signing in: the emailed code.
 			r.With(codeLimiter.Middleware).Post("/login/verify", identityH.LoginVerify)
+			// The authenticator step of an account that set one up (API
+			// 0.79.0), in the same per-IP bucket as the emailed code.
+			r.With(codeLimiter.Middleware).Post("/login/mfa", identityH.LoginMFA)
 			r.With(codeLimiter.Middleware).Post("/login/resend", identityH.LoginResend)
 			r.Group(func(r chi.Router) {
 				r.Use(authLimiter.Middleware)
@@ -1119,6 +1122,20 @@ func NewRouter(d Deps) (http.Handler, error) {
 		// Account security (API 0.50.0): change the password, the signed-in
 		// devices, change the email address (confirmed from the new address).
 		r.With(auth.RequireAuth, authLimiter.Middleware).Post("/me/password", identityH.ChangePassword)
+		// Two-step sign-in with an authenticator app for every account,
+		// opt-in (API 0.79.0, FR-001): the administrators' implementation
+		// (/v1/admin/auth/mfa) for any signed-in account.
+		r.Route("/me/mfa", func(r chi.Router) {
+			r.Use(httpx.PrivateNoStore, auth.RequireAuth)
+			r.Get("/", identityH.MFAStatus)
+			r.Group(func(r chi.Router) {
+				r.Use(authLimiter.Middleware)
+				r.Post("/totp/setup", identityH.SetupTOTP)
+				r.Post("/totp/confirm", identityH.ConfirmTOTP)
+				r.Delete("/totp", identityH.RemoveTOTP)
+				r.Post("/recovery-codes/regenerate", identityH.RegenerateRecoveryCodes)
+			})
+		})
 		r.With(auth.RequireAuth).Get("/me/sessions", identityH.Sessions)
 		r.With(auth.RequireAuth).Delete("/me/sessions/{id}", identityH.RevokeSession)
 		r.With(auth.RequireAuth).Post("/me/sessions/revoke-others", identityH.RevokeOtherSessions)

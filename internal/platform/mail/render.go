@@ -53,6 +53,8 @@ func Templates() []Template {
 		{"admin-sign-in", "Administrator sign-in notice", true},
 		{"admin-mfa-recovery-code-used", "Administrator recovery code used (security notice)", true},
 		{"admin-mfa-reset", "Administrator two-step sign-in reset (security notice)", true},
+		{"mfa-recovery-code-used", "Recovery code used on an account (security notice)", true},
+		{"mfa-reset", "Two-step sign-in reset on an account (security notice)", true},
 		{"account-exists", "Sign-up attempted with an existing address", true},
 		{"sign-in-code", "Sign-in code (second step of signing in)", true},
 		{"property-request-received", "Property request received (to the customer)", true},

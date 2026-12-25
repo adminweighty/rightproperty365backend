@@ -104,7 +104,7 @@ const ReasonSuppressed = "suppressed"
 func SuppressionExempt(kind string) bool {
 	switch kind {
 	case "sign-in-code", "admin-sign-in", "verify-email", "reset-password", "password-changed", "email-change-confirm",
-		"email-change-notice", "agreement-signing-code", "admin-mfa-reset", "admin-mfa-recovery-code-used",
+		"email-change-notice", "agreement-signing-code", "admin-mfa-reset", "admin-mfa-recovery-code-used", "mfa-reset", "mfa-recovery-code-used",
 		"account-deletion-requested", "account-deletion-rejected", "account-deletion-completed", "account-suspended", "account-reactivated", "data-export-ready":
 		return true
 	}

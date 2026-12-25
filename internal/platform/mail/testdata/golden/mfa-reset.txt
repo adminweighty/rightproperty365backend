@@ -1,0 +1,21 @@
+Subject: Two-step sign-in was reset for your account
+
+Two-step sign-in reset
+
+Hello Tariro Moyo,
+
+Our support team removed the authenticator app and the recovery codes of your RightProperty365 account. You have been signed out everywhere.
+
+Reset: 14 November 2026, 09:05 UTC
+
+You now sign in with your password and the code we email you. To use an authenticator app again, set it up under Account, Security.
+
+If you did not ask for this, change your password and contact support immediately.
+
+Sign in:
+https://rightproperty365.com/sign-in
+
+--
+You are receiving this security notice because two-step sign-in was set up on your RightProperty365 account.
+Sent by RightProperty365.
+https://rightproperty365.com

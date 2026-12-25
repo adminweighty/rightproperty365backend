@@ -943,6 +943,11 @@ func (h *Handlers) build(ctx context.Context, ev outbox.Event) ([]plan, error) {
 		case identity.EventAdminMFAReset:
 			template, d.Path = "admin-mfa-reset", PathAdminSignIn
 		}
+		// The same two notices for an account that is not an
+		// administrator's (API 0.79.0), in its own words.
+		if !user.Administrator && (template == "admin-mfa-recovery-code-used" || template == "admin-mfa-reset") {
+			template, d.Path = template[len("admin-"):], PathSignIn
+		}
 		if err := add(template, "account", user.Person, d); err != nil {
 			return nil, err
 		}

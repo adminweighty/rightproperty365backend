@@ -303,9 +303,18 @@ func (s *Service) mfaAudit(actor User, action, reason string, before, after map[
 	return adminaudit.New(actor.ID, actor.Name, action, adminaudit.TargetUser, target.String(), "", reason, before, after, now)
 }
 
-// MFAStatusOf is the MFA status of an account.
+// MFAStatusOf is the MFA status of an account. Required is about
+// administrators only (ADMIN_MFA_REQUIRED): for everybody else the
+// authenticator is opt-in (API 0.79.0).
 func (s *Service) MFAStatusOf(ctx context.Context, userID uuid.UUID) (MFAStatus, error) {
-	st := MFAStatus{Required: s.mfaRequired}
+	st := MFAStatus{}
+	if s.mfaRequired {
+		u, err := s.store.UserByID(ctx, userID)
+		if err != nil {
+			return MFAStatus{}, fmt.Errorf("load user: %w", err)
+		}
+		st.Required = len(u.PlatformRoles) > 0
+	}
 	rec, err := s.store.AdminMFA(ctx, userID)
 	if errors.Is(err, ErrNotFound) {
 		return st, nil
@@ -327,9 +336,12 @@ func (s *Service) MFAStatusOf(ctx context.Context, userID uuid.UUID) (MFAStatus,
 	return st, nil
 }
 
-// adminSession returns the signed-in administrator, or ErrMFAForbidden.
-func (s *Service) adminSession(ctx context.Context, p *auth.Principal) (User, error) {
-	if p == nil || p.SessionScope != auth.ScopeAdmin || len(p.PlatformRoles) == 0 {
+// mfaSession returns the signed-in user whose own authenticator is being
+// managed, or ErrMFAForbidden. An administrator manages it from the
+// administrator session (/v1/admin/auth/mfa), everybody else from their own
+// (/v1/me/mfa, API 0.79.0); the routes decide which session reaches here.
+func (s *Service) mfaSession(ctx context.Context, p *auth.Principal) (User, error) {
+	if p == nil || (p.SessionScope == auth.ScopeAdmin) != (len(p.PlatformRoles) > 0) {
 		return User{}, ErrMFAForbidden
 	}
 	u, err := s.store.UserByID(ctx, p.UserID)
@@ -342,7 +354,7 @@ func (s *Service) adminSession(ctx context.Context, p *auth.Principal) (User, er
 // SetupTOTP starts (or restarts) the enrolment of the signed-in
 // administrator: a new secret is sealed and stored as pending.
 func (s *Service) SetupTOTP(ctx context.Context, p *auth.Principal) (TOTPSetup, error) {
-	user, err := s.adminSession(ctx, p)
+	user, err := s.mfaSession(ctx, p)
 	if err != nil {
 		return TOTPSetup{}, err
 	}
@@ -382,7 +394,7 @@ func totpInputProblem(code string) bool { return len(code) != totp.Digits || !al
 // ConfirmTOTP activates the pending authenticator with a code from it and
 // returns the recovery codes (shown once).
 func (s *Service) ConfirmTOTP(ctx context.Context, p *auth.Principal, code string) (RecoveryCodesResult, error) {
-	user, err := s.adminSession(ctx, p)
+	user, err := s.mfaSession(ctx, p)
 	if err != nil {
 		return RecoveryCodesResult{}, err
 	}
@@ -470,7 +482,7 @@ func (s *Service) checkCurrentTOTP(ctx context.Context, user User, code, action 
 
 // RegenerateRecoveryCodes replaces the recovery codes (current TOTP code required).
 func (s *Service) RegenerateRecoveryCodes(ctx context.Context, p *auth.Principal, code string) (RecoveryCodesResult, error) {
-	user, err := s.adminSession(ctx, p)
+	user, err := s.mfaSession(ctx, p)
 	if err != nil {
 		return RecoveryCodesResult{}, err
 	}
@@ -498,13 +510,13 @@ func (s *Service) RegenerateRecoveryCodes(ctx context.Context, p *auth.Principal
 }
 
 // RemoveTOTP removes the caller's own authenticator (current TOTP code
-// required). Refused while ADMIN_MFA_REQUIRED is on.
+// required). Refused for an administrator while ADMIN_MFA_REQUIRED is on.
 func (s *Service) RemoveTOTP(ctx context.Context, p *auth.Principal, code string) error {
-	user, err := s.adminSession(ctx, p)
+	user, err := s.mfaSession(ctx, p)
 	if err != nil {
 		return err
 	}
-	if s.mfaRequired {
+	if s.mfaRequired && len(user.PlatformRoles) > 0 {
 		return ErrMFARemovalNotAllowed
 	}
 	if err := s.checkCurrentTOTP(ctx, user, code, "remove"); err != nil {
@@ -587,6 +599,16 @@ func (s *Service) mfaChallengeFor(ctx context.Context, c LoginChallenge, challen
 // VerifyAdminMFA is the second-factor step of the administrator sign-in:
 // POST /v1/admin/auth/login/mfa with exactly one of code and recoveryCode.
 func (s *Service) VerifyAdminMFA(ctx context.Context, challengeID, code, recoveryCode, clientIP string) (AuthResult, error) {
+	return s.verifyMFA(ctx, auth.ScopeAdmin, challengeID, code, recoveryCode, clientIP)
+}
+
+// VerifyMFA is the same step of everybody else's sign-in (API 0.79.0):
+// POST /v1/auth/login/mfa.
+func (s *Service) VerifyMFA(ctx context.Context, challengeID, code, recoveryCode, clientIP string) (AuthResult, error) {
+	return s.verifyMFA(ctx, auth.ScopeCustomer, challengeID, code, recoveryCode, clientIP)
+}
+
+func (s *Service) verifyMFA(ctx context.Context, scope, challengeID, code, recoveryCode, clientIP string) (AuthResult, error) {
 	code, recoveryCode = strings.TrimSpace(code), strings.TrimSpace(recoveryCode)
 	switch {
 	case (code == "") == (recoveryCode == ""):
@@ -612,7 +634,7 @@ func (s *Service) VerifyAdminMFA(ctx context.Context, challengeID, code, recover
 		return AuthResult{}, ErrCodeExpired
 	case err != nil:
 		return AuthResult{}, fmt.Errorf("load sign-in challenge: %w", err)
-	case c.Scope != auth.ScopeAdmin || c.CodeVerifiedAt == nil || !c.usable(now):
+	case c.Scope != scope || c.CodeVerifiedAt == nil || !c.usable(now):
 		return AuthResult{}, ErrCodeExpired
 	}
 	user, err := s.store.UserByID(ctx, c.UserID)
@@ -622,7 +644,7 @@ func (s *Service) VerifyAdminMFA(ctx context.Context, challengeID, code, recover
 	if err != nil {
 		return AuthResult{}, fmt.Errorf("load user: %w", err)
 	}
-	if user.Status != StatusActive || !user.Verified() || len(user.PlatformRoles) == 0 {
+	if user.Status != StatusActive || !user.Verified() || (len(user.PlatformRoles) > 0) != (scope == auth.ScopeAdmin) {
 		return AuthResult{}, ErrCodeExpired
 	}
 	rec, err := s.enrolled(ctx, user.ID)
@@ -691,11 +713,15 @@ func (s *Service) VerifyAdminMFA(ctx context.Context, challengeID, code, recover
 		}
 		return AuthResult{}, fmt.Errorf("consume sign-in challenge: %w", err)
 	}
-	res, err := s.startSession(ctx, user, c.Delivery, auth.ScopeAdmin, now)
+	res, err := s.startSession(ctx, user, c.Delivery, scope, now)
 	if err != nil {
 		return AuthResult{}, err
 	}
-	s.audit(ctx, slog.LevelInfo, "admin_sign_in", "success", slog.String("user_id", user.ID.String()), slog.String("ip", clientIP),
+	event := "admin_sign_in"
+	if scope != auth.ScopeAdmin {
+		event = "sign_in_mfa"
+	}
+	s.audit(ctx, slog.LevelInfo, event, "success", slog.String("user_id", user.ID.String()), slog.String("ip", clientIP),
 		slog.String("mfa_method", method), slog.String("email_sha256", emailFingerprint(user.Email)), slog.String("delivery", c.Delivery))
 	return res, nil
 }

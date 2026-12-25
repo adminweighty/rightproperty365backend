@@ -314,9 +314,17 @@ func (h *Handler) LoginVerify(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &in) {
 		return
 	}
-	res, err := h.svc.VerifyCode(r.Context(), auth.ScopeCustomer, in.ChallengeID, ParseCodeInput(in.Code), httpx.ClientIP(r))
+	res, mfa, err := h.svc.VerifyCode(r.Context(), auth.ScopeCustomer, in.ChallengeID, ParseCodeInput(in.Code), httpx.ClientIP(r))
 	if err != nil {
 		h.fail(w, r, err)
+		return
+	}
+	if mfa != nil {
+		// An account with an authenticator app (API 0.79.0): 200
+		// MFA_REQUIRED and no session yet, as for an administrator.
+		mfa.ExpiresAt = mfa.ExpiresAt.UTC()
+		w.Header().Set("Cache-Control", "no-store")
+		httpx.WriteJSON(w, http.StatusOK, mfa)
 		return
 	}
 	h.writeAuth(w, r, res)

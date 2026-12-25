@@ -243,13 +243,12 @@ func (s *Service) liveChallenge(ctx context.Context, challengeID, scope string, 
 // VerifyCode is the second step: POST /v1/auth/login/verify (scope customer)
 // and POST /v1/admin/auth/login/verify (scope admin, see VerifyAdminCode). On
 // success the result is exactly what the login endpoint used to return.
-func (s *Service) VerifyCode(ctx context.Context, scope, challengeID, code, clientIP string) (AuthResult, error) {
-	res, mfa, err := s.verifyCode(ctx, scope, challengeID, code, clientIP)
-	if err == nil && mfa != nil {
-		// Only VerifyAdminCode can answer the second-factor step.
-		return AuthResult{}, errors.New("sign-in needs a second factor: use VerifyAdminCode")
-	}
-	return res, err
+//
+// Since API 0.79.0 an account that set up an authenticator app gets an
+// MFAChallenge instead (no session yet): the sign-in ends at
+// POST /v1/auth/login/mfa (VerifyMFA).
+func (s *Service) VerifyCode(ctx context.Context, scope, challengeID, code, clientIP string) (AuthResult, *MFAChallenge, error) {
+	return s.verifyCode(ctx, scope, challengeID, code, clientIP)
 }
 
 // VerifyAdminCode is POST /v1/admin/auth/login/verify. For an administrator
@@ -307,22 +306,27 @@ func (s *Service) verifyCode(ctx context.Context, scope, challengeID, code, clie
 		return AuthResult{}, nil, ErrCodeExpired
 	}
 	enrolmentOnly := false
-	if scope == auth.ScopeAdmin {
-		enrolled, err := s.adminEnrolled(ctx, user.ID)
+	enrolled, err := s.adminEnrolled(ctx, user.ID)
+	if err != nil {
+		return AuthResult{}, nil, err
+	}
+	if enrolled {
+		// The same challenge now waits for the authenticator or a
+		// recovery code; the session starts at POST .../login/mfa. This
+		// holds for every account with an authenticator (API 0.79.0).
+		mc, err := s.mfaChallengeFor(ctx, c, challengeID, now)
 		if err != nil {
 			return AuthResult{}, nil, err
 		}
-		if enrolled {
-			// The same challenge now waits for the authenticator or a
-			// recovery code; the session starts at POST .../login/mfa.
-			mc, err := s.mfaChallengeFor(ctx, c, challengeID, now)
-			if err != nil {
-				return AuthResult{}, nil, err
-			}
-			s.audit(ctx, slog.LevelInfo, "admin_sign_in", "mfa_required", slog.String("user_id", user.ID.String()),
-				slog.String("ip", clientIP), slog.Bool("demo_code", demo))
-			return AuthResult{}, &mc, nil
+		event := "admin_sign_in"
+		if scope != auth.ScopeAdmin {
+			event = "sign_in_code"
 		}
+		s.audit(ctx, slog.LevelInfo, event, "mfa_required", slog.String("user_id", user.ID.String()),
+			slog.String("ip", clientIP), slog.Bool("demo_code", demo))
+		return AuthResult{}, &mc, nil
+	}
+	if scope == auth.ScopeAdmin {
 		enrolmentOnly = s.mfaRequired
 	}
 

@@ -110,6 +110,18 @@ func mfaStoreContract(t *testing.T, store Store, email string) uuid.UUID {
 	if err != nil || got.CodeVerifiedAt == nil || !got.ExpiresAt.Equal(now.Add(20*time.Minute)) {
 		t.Fatalf("challenge = %+v %v", got, err)
 	}
+	// A customer challenge takes the same step (API 0.79.0, migration 0077).
+	customerHash := bytes.Repeat([]byte{byte(now.Nanosecond() + 5)}, 32)
+	copy(customerHash, id[:])
+	customerHash[31] ^= 0xff
+	cc := LoginChallenge{IDHash: customerHash, UserID: id, Scope: "customer", Delivery: DeliveryBearer, CodeHash: []byte("h"),
+		ExpiresAt: now.Add(10 * time.Minute), LastSentAt: now, CreatedAt: now}
+	if err := store.CreateLoginChallenge(ctx, cc); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkLoginChallengeCodeVerified(ctx, customerHash, now, now.Add(20*time.Minute)); err != nil {
+		t.Fatalf("a customer challenge cannot wait for the authenticator: %v", err)
+	}
 	if err := store.ResendLoginChallenge(ctx, idHash, []byte("x"), now.Add(time.Hour), now, now); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("resend after the code step: %v", err)
 	}
@@ -181,11 +193,9 @@ func TestPostgresMFAStoreContract(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO admin_mfa_totp (user_id, secret_sealed, created_at, updated_at) VALUES ($1, '\x00', now(), now())`, id); err == nil {
 		t.Fatal("a malformed sealed secret was accepted")
 	}
-	// A customer challenge cannot be marked as waiting for a second factor.
-	if _, err := pool.Exec(ctx, `INSERT INTO sign_in_challenges (id, user_id, scope, delivery, code_hash, expires_at, last_sent_at, code_verified_at)
-		VALUES ($1, $2, 'customer', 'cookie', '\x00', now(), now(), now())`, bytes.Repeat([]byte{9}, 32), id); err == nil {
-		t.Fatal("a customer challenge with a second factor was accepted")
-	}
+	// Until API 0.79.0 a customer challenge could not wait for a second
+	// factor (sign_in_challenges_mfa_admin_only, dropped by migration 0077):
+	// the contract above has just marked one.
 
 	// Account deletion: DeleteAdminMFATx removes the rows.
 	now := time.Now().UTC()
