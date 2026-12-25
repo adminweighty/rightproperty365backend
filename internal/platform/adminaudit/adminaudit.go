@@ -73,6 +73,10 @@ const (
 	// account's listings on its behalf (API 0.69.0): the target is the
 	// account, and the state after names the operation and the listing.
 	ActionListingAssisted = "LISTING_ASSISTED"
+
+	// An organisation was suspended with a reason, or reinstated (API 0.72.0).
+	ActionOrganisationSuspended  = "ORGANISATION_SUSPENDED"
+	ActionOrganisationReinstated = "ORGANISATION_REINSTATED"
 )
 
 // Target types.

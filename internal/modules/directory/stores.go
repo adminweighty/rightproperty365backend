@@ -534,3 +534,43 @@ func (s *PostgresStore) Entries(ctx context.Context) ([]Entry, error) {
 		return e, err
 	})
 }
+
+// PublicProfilesOf is how many published, verified profiles an organisation
+// has (its own and its agents').
+func (s *MemoryStore) PublicProfilesOf(organisationID uuid.UUID) int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	n := 0
+	for _, r := range s.records {
+		if r.OrganisationID == organisationID && r.Status == StatusActive && r.Verified {
+			n++
+		}
+	}
+	return n
+}
+
+// SuspendProfilesOf hides every published profile of an organisation (the
+// organisation was suspended) and returns them, for RestoreProfiles.
+func (s *MemoryStore) SuspendProfilesOf(organisationID uuid.UUID, at time.Time) []uuid.UUID {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var hidden []uuid.UUID
+	for i := range s.records {
+		if s.records[i].OrganisationID == organisationID && s.records[i].Status == StatusActive {
+			s.records[i].Status, s.records[i].UpdatedAt = "SUSPENDED", at
+			hidden = append(hidden, s.records[i].ID)
+		}
+	}
+	return hidden
+}
+
+// RestoreProfiles publishes again the profiles SuspendProfilesOf hid.
+func (s *MemoryStore) RestoreProfiles(ids []uuid.UUID, at time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.records {
+		if slices.Contains(ids, s.records[i].ID) && s.records[i].Status == "SUSPENDED" {
+			s.records[i].Status, s.records[i].UpdatedAt = StatusActive, at
+		}
+	}
+}

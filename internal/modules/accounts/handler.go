@@ -44,6 +44,10 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 				strings.Join(sole.Organisations, ", ")), nil)
 	case errors.Is(err, ErrNotFound):
 		httpx.WriteError(w, r, http.StatusNotFound, CodeUserNotFound, "This account does not exist.", nil)
+	case errors.Is(err, ErrOrganisationNotFound):
+		httpx.WriteError(w, r, http.StatusNotFound, CodeOrganisationNotFound, "This organisation does not exist.", nil)
+	case errors.Is(err, ErrOrganisationState):
+		httpx.WriteError(w, r, http.StatusConflict, CodeOrganisationState, "The organisation's status does not allow this. Reload it and try again.", nil)
 	case errors.Is(err, ErrState):
 		httpx.WriteError(w, r, http.StatusConflict, CodeUserState, "The account's status does not allow this. Reload it and try again.", nil)
 	case errors.Is(err, ErrSelf):

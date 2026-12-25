@@ -257,3 +257,49 @@ func (s *MemoryStore) ReportRows(now time.Time) []ReportRow {
 	}
 	return out
 }
+
+// RefreshOrganisationListingsTx touches every listing of an organisation and
+// writes a LISTING_UPDATED event for each: the organisation was suspended or
+// reinstated (API 0.72.0), so its listings left or rejoined the public
+// catalogue (advertiserVerifiedCondition) and the search index must hear.
+func RefreshOrganisationListingsTx(ctx context.Context, tx pgx.Tx, organisationID uuid.UUID, at time.Time) (int, error) {
+	tag, err := tx.Exec(ctx, `
+		WITH touched AS (UPDATE listings SET updated_at = $2 WHERE organisation_id = $1 RETURNING id)
+		INSERT INTO outbox_events (id, event_type, aggregate_type, aggregate_id, payload, created_at, available_at)
+		SELECT gen_random_uuid(), $3, $4, t.id, jsonb_build_object('listing_id', t.id), $2, $2 FROM touched t`,
+		organisationID, at, EventListingUpdated, AggregateListing)
+	if err != nil {
+		return 0, fmt.Errorf("refresh the organisation's listings: %w", err)
+	}
+	return int(tag.RowsAffected()), nil
+}
+
+// RefreshOrganisationListings is RefreshOrganisationListingsTx on the memory store.
+func (s *MemoryStore) RefreshOrganisationListings(organisationID uuid.UUID, at time.Time) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for i := range s.records {
+		if s.records[i].OrganisationID == nil || *s.records[i].OrganisationID != organisationID {
+			continue
+		}
+		s.records[i].UpdatedAt = at
+		s.record(s.records[i].ID, Change{Events: []ChangeEvent{indexEvent(EventListingUpdated, s.records[i].ID)}}, at)
+		n++
+	}
+	return n
+}
+
+// OrganisationLiveListings is how many PUBLISHED, unexpired listings an
+// organisation has.
+func (s *MemoryStore) OrganisationLiveListings(organisationID uuid.UUID, now time.Time) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, r := range s.records {
+		if r.OrganisationID != nil && *r.OrganisationID == organisationID && r.Status == StatusPublished && r.ExpiresAt.After(now) {
+			n++
+		}
+	}
+	return n
+}

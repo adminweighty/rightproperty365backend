@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: RightProperty365 API
-  version: 0.71.0
+  version: 0.72.0
   summary: Global property marketplace API (every country; Zimbabwe and the United Kingdom first).
   description: |
     Versioned REST API for RightProperty365.
@@ -15,6 +15,14 @@ info:
       returned as `trace_id` in error bodies.
     - Timestamps are RFC 3339 in UTC.
     - Request bodies must be `application/json`, at most 64 KB, and must not contain unknown fields.
+
+    Suspending an organisation (new in 0.72.0)
+    - `GET /v1/admin/organisations` lists businesses; `POST /v1/admin/organisations/{id}/suspend`
+      (a `reason`) takes one out of public view in one action: its listings leave the public
+      catalogue and search, its directory profiles (its own and its agents') leave the directory,
+      and it receives no new requests. Nothing is deleted and nobody is signed out.
+      `POST /v1/admin/organisations/{id}/reinstate` brings back the profiles that were public
+      when it was suspended, and with them the listings. Both write an audit record.
 
     Sign-in lockout and the client's address (new in 0.71.0)
     - Ten wrong passwords for one email address inside 15 minutes close the password step for
@@ -18738,6 +18746,156 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { description: "`PACKAGE_NOT_FOUND`.", content: { application/json: { schema: { $ref: "#/components/schemas/PackageErrorEnvelope" } } } }
         "409": { description: "`PACKAGE_IN_USE` or `PACKAGE_IS_DEFAULT`.", content: { application/json: { schema: { $ref: "#/components/schemas/PackageErrorEnvelope" } } } }
+  /v1/admin/organisations:
+    get:
+      tags: [admin]
+      operationId: adminListOrganisations
+      summary: List organisations (SUPER_ADMIN, PLATFORM_ADMIN, SUPPORT; new in 0.72.0)
+      description: By name. `q` matches part of the name; `status`, `kind` and `market` (country code) filter.
+      security:
+        - cookieSession: []
+      parameters:
+        - {name: q, in: query, schema: {type: string, maxLength: 200}}
+        - {name: status, in: query, schema: {type: string, enum: [ACTIVE, SUSPENDED, CLOSED]}}
+        - {name: kind, in: query, schema: {type: string}}
+        - {name: market, in: query, schema: {type: string}}
+        - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: page_size, in: query, schema: {type: integer, minimum: 1}}
+      responses:
+        "200":
+          description: One page of organisations.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/AdminOrganisation" }
+                  page: {type: integer}
+                  page_size: {type: integer}
+                  total: {type: integer}
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/admin/organisations/{id}:
+    get:
+      tags: [admin]
+      operationId: adminGetOrganisation
+      summary: One organisation (SUPER_ADMIN, PLATFORM_ADMIN, SUPPORT; new in 0.72.0)
+      security:
+        - cookieSession: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200":
+          description: The organisation.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  organisation: { $ref: "#/components/schemas/AdminOrganisation" }
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: "`ORGANISATION_NOT_FOUND`."
+
+  /v1/admin/organisations/{id}/suspend:
+    post:
+      tags: [admin]
+      operationId: adminSuspendOrganisation
+      summary: Suspend an organisation (SUPER_ADMIN, PLATFORM_ADMIN; new in 0.72.0)
+      description: |
+        Only an `ACTIVE` organisation (`409 ORGANISATION_STATE_CONFLICT` otherwise). In one
+        action its listings leave the public catalogue and search (they stay `PUBLISHED`; the
+        verified-advertiser rule requires an active organisation), its published directory
+        profiles are hidden, and it is no longer offered new requests. Its members keep their
+        sign-in and their own work. An audit record is written. No email is sent.
+      security:
+        - cookieSession: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 3, maxLength: 1000}
+      responses:
+        "200":
+          description: The organisation, `SUSPENDED`.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  organisation: { $ref: "#/components/schemas/AdminOrganisation" }
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: "`ORGANISATION_NOT_FOUND`."
+        "409":
+          description: "`ORGANISATION_STATE_CONFLICT`: it is not `ACTIVE`."
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/admin/organisations/{id}/reinstate:
+    post:
+      tags: [admin]
+      operationId: adminReinstateOrganisation
+      summary: Reinstate a suspended organisation (SUPER_ADMIN, PLATFORM_ADMIN; new in 0.72.0)
+      description: |
+        Only a `SUSPENDED` organisation. The directory profiles its suspension hid are published
+        again, and its published listings are public again. The body may be `{}`; `note` is
+        kept on the audit record.
+      security:
+        - cookieSession: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: {type: string, maxLength: 1000}
+      responses:
+        "200":
+          description: The organisation, `ACTIVE`.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  organisation: { $ref: "#/components/schemas/AdminOrganisation" }
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: "`ORGANISATION_NOT_FOUND`."
+        "409":
+          description: "`ORGANISATION_STATE_CONFLICT`: it is not `SUSPENDED`."
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
   /v1/admin/organisations/{id}/package:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid }, description: "An organisation (unknown or malformed: 404 ORGANISATION_NOT_FOUND)." }
@@ -26388,6 +26546,27 @@ components:
         listings_withdrawn: { type: integer }
         listings_unassigned: { type: integer }
         subscriptions_cancelled: { type: integer }
+    AdminOrganisation:
+      type: object
+      description: A business as account administration sees it (API 0.72.0).
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        kind: {type: string, description: "AGENCY, PROPERTY_MANAGER, LAW_FIRM, HOST, DEVELOPER, SERVICE_PROVIDER or LANDLORD."}
+        market_code: {type: string}
+        status: {type: string, enum: [ACTIVE, SUSPENDED, CLOSED]}
+        created_at: {type: string, format: date-time}
+        members: {type: integer, description: Active members with an active account.}
+        live_listings: {type: integer, description: "Published, unexpired listings. They are public only while the organisation is ACTIVE."}
+        public_profiles: {type: integer, description: Published directory profiles (0 while suspended).}
+        suspension:
+          type: object
+          nullable: true
+          description: The suspension in force; null unless `status` is SUSPENDED.
+          properties:
+            at: {type: string, format: date-time}
+            reason: {type: string}
+            by: {type: string, description: The administrator's name.}
     AdminReason:
       type: object
       required: [reason]

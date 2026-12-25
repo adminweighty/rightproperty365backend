@@ -221,6 +221,8 @@ type Deleted struct {
 
 // Store persists account administration.
 type Store interface {
+	// OrganisationStore is the organisations part (API 0.72.0, organisations.go).
+	OrganisationStore
 	// Search returns one page of accounts, newest first, and the total.
 	Search(ctx context.Context, f Filter) ([]Summary, int, error)
 	// Account returns one account, or ErrNotFound.

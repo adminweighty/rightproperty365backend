@@ -258,6 +258,15 @@ type MemoryOrganisation struct {
 	Name       string
 	Kind       string
 	MarketCode string
+	CreatedAt  time.Time
+	// Status is "" (ACTIVE), ACTIVE, SUSPENDED or CLOSED. The suspension
+	// fields are set while it is SUSPENDED (accounts/organisations.go);
+	// SuspendedProfiles are the directory profiles hidden with it.
+	Status            string
+	SuspendedAt       *time.Time
+	SuspensionReason  string
+	SuspendedBy       string
+	SuspendedProfiles []uuid.UUID
 }
 
 // MemoryConsent mirrors a user_consents row.
@@ -720,6 +729,31 @@ func (s *MemoryStore) Organisation(id uuid.UUID) (MemoryOrganisation, bool) {
 	defer s.mu.Unlock()
 	o, ok := s.organisations[id]
 	return o, ok
+}
+
+// Organisations returns every organisation.
+func (s *MemoryStore) Organisations() []MemoryOrganisation {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]MemoryOrganisation, 0, len(s.organisations))
+	for _, o := range s.organisations {
+		out = append(out, o)
+	}
+	return out
+}
+
+// ActiveMemberCount is how many ACTIVE members with an ACTIVE account an
+// organisation has.
+func (s *MemoryStore) ActiveMemberCount(organisationID uuid.UUID) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, m := range s.memberships {
+		if u, ok := s.users[m.UserID]; ok && m.OrganisationID == organisationID && m.Status == MembershipActive && u.Status == StatusActive {
+			n++
+		}
+	}
+	return n
 }
 
 // PutOrganisation adds or replaces an organisation.

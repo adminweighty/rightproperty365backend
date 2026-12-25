@@ -1789,9 +1789,23 @@ func NewRouter(d Deps) (http.Handler, error) {
 				r.Use(auth.RequirePlatformRole(packages.AdminRoles()...))
 				packagesH.AdminRoutes(r, adminLimiter.Middleware)
 			})
-			r.Route("/organisations/{id}", func(r chi.Router) {
-				r.Use(auth.RequirePlatformRole(packages.AdminRoles()...))
-				packagesH.AccountRoutes(r, packages.KindOrganisation, "", adminLimiter.Middleware)
+			// Organisations (API 0.72.0): read by those who read accounts;
+			// suspended with a reason and reinstated by those who manage them.
+			r.Route("/organisations", func(r chi.Router) {
+				r.Group(func(r chi.Router) {
+					r.Use(auth.RequirePlatformRole(accounts.ReadRoles()...))
+					r.Get("/", accountsH.ListOrganisations)
+					r.Get("/{id}", accountsH.GetOrganisation)
+					r.Group(func(r chi.Router) {
+						r.Use(auth.RequirePlatformRole(accounts.ManageRoles()...), adminLimiter.Middleware)
+						r.Post("/{id}/suspend", accountsH.SuspendOrganisation)
+						r.Post("/{id}/reinstate", accountsH.ReinstateOrganisation)
+					})
+				})
+				r.Group(func(r chi.Router) {
+					r.Use(auth.RequirePlatformRole(packages.AdminRoles()...))
+					packagesH.AccountRoutes(r, packages.KindOrganisation, "/{id}", adminLimiter.Middleware)
+				})
 			})
 		})
 
