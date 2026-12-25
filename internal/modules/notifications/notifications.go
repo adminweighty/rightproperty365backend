@@ -42,6 +42,7 @@ import (
 	"rightproperty365.com/backend/internal/modules/listings"
 	"rightproperty365.com/backend/internal/modules/maintenance"
 	"rightproperty365.com/backend/internal/modules/onboarding"
+	"rightproperty365.com/backend/internal/modules/packages"
 	"rightproperty365.com/backend/internal/modules/propertyrequests"
 	"rightproperty365.com/backend/internal/modules/reviews"
 	"rightproperty365.com/backend/internal/modules/savedsearches"
@@ -661,7 +662,7 @@ func EventTypes() []string {
 		identity.EventAdminMFARecoveryCodeUsed,
 		identity.EventAdminMFAReset,
 	}, onboarding.EventTypes()...), append(append(append(append(appointments.EventTypes(), listings.ReviewEventTypes()...), listings.ExpiryEventTypes()...),
-		accounts.EventTypes()...), append(append(subscriptions.EventTypes(), applications.OutboxEventTypes()...), append(append(append(venues.EventTypes(), maintenance.OutboxEventTypes()...), inspections.OutboxEventTypes()...), reviews.OutboxEventTypes()...)...)...)...), append(append(invoices.EventTypes(), savedsearches.EventTypes()...), dataexport.EventTypes()...)...)
+		accounts.EventTypes()...), append(append(subscriptions.EventTypes(), applications.OutboxEventTypes()...), append(append(append(venues.EventTypes(), maintenance.OutboxEventTypes()...), inspections.OutboxEventTypes()...), reviews.OutboxEventTypes()...)...)...)...), append(append(append(invoices.EventTypes(), savedsearches.EventTypes()...), dataexport.EventTypes()...), packages.OverQuotaEventTypes()...)...)
 }
 
 // PathOnboarding is the web page where an applicant fills in an application.
@@ -869,6 +870,11 @@ func (h *Handlers) build(ctx context.Context, ev outbox.Event) ([]plan, error) {
 
 	case invoices.EventSent, invoices.EventOverdue, invoices.EventPaymentRecorded:
 		if err := h.invoiceNotes(ctx, ev, add); err != nil {
+			return nil, err
+		}
+
+	case packages.EventOverQuotaStarted, packages.EventOverQuotaEnforced:
+		if err := h.overQuotaNotes(ctx, ev, add); err != nil {
 			return nil, err
 		}
 

@@ -8,6 +8,7 @@ import (
 	"rightproperty365.com/backend/internal/modules/agreements"
 	"rightproperty365.com/backend/internal/modules/leases"
 	"rightproperty365.com/backend/internal/modules/listings"
+	"rightproperty365.com/backend/internal/modules/packages"
 	"rightproperty365.com/backend/internal/modules/subscriptions"
 	"rightproperty365.com/backend/internal/modules/tenancies"
 )
@@ -118,6 +119,35 @@ func RunRentScheduleSweeps(ctx context.Context, svc *tenancies.Service, logger *
 			logger.ErrorContext(ctx, "rent schedule sweep failed", slog.String("error", err.Error()))
 		} else if added > 0 {
 			logger.InfoContext(ctx, "rent schedule sweep", slog.Int("dues_added", added))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// RunPackageQuotaSweeps runs the over-quota sweep (packages.SweepOverQuota,
+// API 0.74.0) at start and then every packages.OverQuotaSweepInterval until
+// ctx ends: an account over its package's limit gets its grace period and a
+// notice; when the grace ends its listings over the limit are hidden; they
+// come back when there is room. graceDays is PACKAGE_GRACE_DAYS (negative:
+// nothing is hidden, and what was hidden is restored when there is room).
+func RunPackageQuotaSweeps(ctx context.Context, store *packages.PostgresStore, graceDays int, logger *slog.Logger) {
+	grace := time.Duration(graceDays) * 24 * time.Hour
+	index := packages.ListingIndexEvent{Type: listings.EventListingUpdated, Aggregate: listings.AggregateListing}
+	ticker := time.NewTicker(packages.OverQuotaSweepInterval)
+	defer ticker.Stop()
+	for {
+		start := time.Now()
+		r, err := store.SweepOverQuota(ctx, start.UTC(), grace, index)
+		sweepDone("package_quota", start, err)
+		if err != nil {
+			logger.ErrorContext(ctx, "package quota sweep failed", slog.String("error", err.Error()))
+		} else if r.Started+r.Enforced+r.Restored+r.Cleared > 0 {
+			logger.InfoContext(ctx, "package quota sweep", slog.Int("accounts", r.Accounts), slog.Int("grace_started", r.Started),
+				slog.Int("enforced", r.Enforced), slog.Int("hidden", r.Hidden), slog.Int("restored", r.Restored))
 		}
 		select {
 		case <-ctx.Done():

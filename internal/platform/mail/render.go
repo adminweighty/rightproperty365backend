@@ -87,6 +87,8 @@ func Templates() []Template {
 		{"account-suspended", "Account suspended by an administrator (to the account)", true},
 		{"account-reactivated", "Account reactivated by an administrator (to the account)", true},
 		{"account-deletion-completed", "Account deletion completed (to the address the account had)", true},
+		{"package-over-limit", "More active listings than the package allows: the grace period and its date (to the account's owners)", true},
+		{"package-listings-hidden", "Grace over: listings over the package's limit hidden from the public (to the account's owners)", true},
 		{"account-deletion-requested", "Account deletion request received, with its reference (to the account)", true},
 		{"account-deletion-rejected", "Account deletion request not carried out, with the reason (to the account)", true},
 		{"subscription-invoice", "Subscription requested or renewal asked for: the invoice to pay (to the requester)", true},

@@ -37,7 +37,12 @@ const advertiserVerifiedCondition = `(CASE WHEN l.organisation_id IS NOT NULL TH
 		WHERE vr.user_id = l.seller_user_id AND vu.status = 'ACTIVE' AND vr.role IN ('PRIVATE_SELLER', 'LANDLORD') AND vr.status = 'ACTIVE') END)`
 
 // publishedCondition is status and expiry alone (FR-006).
-const publishedCondition = `l.status = 'PUBLISHED' AND l.expires_at > $1 AND l.slug IS NOT NULL`
+//
+// A listing hidden for being over its account's package limit (API 0.74.0,
+// packages.SweepOverQuota) is not published in this sense: the mark counts
+// for the publication it was set in (Record.QuotaHidden).
+const publishedCondition = `l.status = 'PUBLISHED' AND l.expires_at > $1 AND l.slug IS NOT NULL
+	AND (l.quota_hidden_at IS NULL OR l.quota_hidden_at < l.published_at)`
 
 // publicCondition is the rule of everything public: PUBLISHED, unexpired AND
 // advertised by a verified advertiser. It appears in every query that can
@@ -60,7 +65,8 @@ const recordColumns = `
 	COALESCE(at.specialism, ''), COALESCE(at.logo_checksum, ''), COALESCE(at.logo_width, 0), COALESCE(at.logo_height, 0),
 	su.full_name, sr.approved_at, l.reviewed_at, l.reviewed_by, COALESCE(l.youtube_video_id, ''), l.youtube_start_seconds,
 	l.latitude::float8, l.longitude::float8, l.location_precision,
-	COALESCE((SELECT max(pc.relist_no) + 1 FROM publication_cycles pc WHERE pc.listing_id = l.id), 0)`
+	COALESCE((SELECT max(pc.relist_no) + 1 FROM publication_cycles pc WHERE pc.listing_id = l.id), 0),
+	l.quota_hidden_at`
 
 // recordFrom joins who advertises the listing, read with the listing every
 // time: the organisation and its own profile, the assigned agent's profile,
@@ -112,7 +118,8 @@ func scanRecord(row pgx.CollectableRow) (Record, error) {
 		&sellerName, &r.CityName, &r.RegionName, &agKind, &agSlug, &agName, &agVerified, &atSlug, &atNm, &atVerified, &r.Features, &photos,
 		&orgName, &orgKind, &orgActive, &agVerifiedAt, &agChecksum, &agWidth, &agHeight,
 		&atSpecialism, &atChecksum, &atWidth, &atHigh, &ownerName, &ownerApprovedAt, &r.ReviewedAt, &r.ReviewedBy,
-		&r.YouTubeVideoID, &r.YouTubeStartSeconds, &r.Latitude, &r.Longitude, &r.LocationPrecision, &r.Cycles); err != nil {
+		&r.YouTubeVideoID, &r.YouTubeStartSeconds, &r.Latitude, &r.Longitude, &r.LocationPrecision, &r.Cycles,
+		&r.QuotaHiddenAt); err != nil {
 		return Record{}, err
 	}
 	if v, ok := new(big.Rat).SetString(priceText); priceText != "" && ok {

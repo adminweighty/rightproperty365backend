@@ -144,6 +144,12 @@ type Config struct {
 	// the changes to one) sent for review is published at once, with no
 	// reviewer. Off by default: listings wait for a reviewer.
 	ListingAutoApprove bool
+
+	// PackageGraceDays is PACKAGE_GRACE_DAYS (API 0.74.0): how long an
+	// account that is over its listing package's limit (its package ended
+	// or was downgraded) keeps every listing public before the ones over
+	// the limit are hidden. Default 14; "off" (-1 here) never hides.
+	PackageGraceDays int
 	// AdminMFARequired is ADMIN_MFA_REQUIRED: administrators without an
 	// authenticator app get enrolment-only sessions. Default true in
 	// production, false in development and staging.
@@ -548,6 +554,17 @@ func FromLookup(get func(string) string) (Config, error) {
 			errs = append(errs, errors.New("LISTING_PACKAGE_REQUIRED must be true or false"))
 		} else {
 			cfg.ListingPackageRequired = v
+		}
+	}
+	cfg.PackageGraceDays = 14
+	if raw := strings.ToLower(val("PACKAGE_GRACE_DAYS", "")); raw == "off" {
+		cfg.PackageGraceDays = -1
+	} else if raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 || n > 365 {
+			errs = append(errs, errors.New("PACKAGE_GRACE_DAYS must be a whole number from 0 to 365, or off"))
+		} else {
+			cfg.PackageGraceDays = n
 		}
 	}
 	if raw := val("LISTING_AUTO_APPROVE", ""); raw != "" {

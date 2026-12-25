@@ -327,8 +327,9 @@ func (mg *Manager) view(ctx context.Context, m ManagedListing, canEdit bool, rev
 	status := m.EffectiveStatus(now)
 	v := ManagedView{
 		ID: m.ID, Slug: m.Slug, Reference: m.Reference, Status: status, StatusLabel: StatusLabel(status), Public: m.Public(now),
-		Review:  ReviewState{SubmittedAt: utcTime(m.SubmittedAt), ReviewedAt: utcTime(m.ReviewedAt), Reason: opt(m.ReviewReason)},
-		Content: contentView(m.WorkingContent()), Photos: managedPhotos(m.AllPhotos, alts), PhotoLimit: MaxPhotosPerListing,
+		QuotaHidden: m.QuotaHidden() && (status == StatusPublished || status == StatusPaused),
+		Review:      ReviewState{SubmittedAt: utcTime(m.SubmittedAt), ReviewedAt: utcTime(m.ReviewedAt), Reason: opt(m.ReviewReason)},
+		Content:     contentView(m.WorkingContent()), Photos: managedPhotos(m.AllPhotos, alts), PhotoLimit: MaxPhotosPerListing,
 		Completeness: completeness(m.WorkingContent(), m.AllPhotos, alts, g),
 		Owner:        OwnerView{Type: "direct_owner", AgentUserID: m.AgentUserID},
 		Advertiser:   presentAdvertiser(m.Record, labels), CanEdit: canEdit, Actions: mg.actions(m, canEdit, now),

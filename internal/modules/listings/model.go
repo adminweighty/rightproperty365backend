@@ -629,6 +629,9 @@ type Record struct {
 	// by a platform reviewer (listing management), or the sample-data seed.
 	ReviewedAt *time.Time
 	ReviewedBy *uuid.UUID
+	// QuotaHiddenAt is when the listing was hidden for being over its
+	// account's package limit (see QuotaHidden); nil when it is not.
+	QuotaHiddenAt *time.Time
 }
 
 // Version is a number that grows with every change of the record: its
@@ -649,7 +652,15 @@ type Summary struct {
 // is verified, or the direct owner's role is approved). An assigned agent's
 // own verification does not gate the listing.
 func (r Record) Public(now time.Time) bool {
-	return r.Status == StatusPublished && r.ExpiresAt.After(now) && r.Advertiser.Verified
+	return r.Status == StatusPublished && r.ExpiresAt.After(now) && r.Advertiser.Verified && !r.QuotaHidden()
+}
+
+// QuotaHidden reports whether the listing is kept out of public view
+// because its account has more active listings than its package allows and
+// the grace period is over (API 0.74.0). The mark counts for the
+// publication it was set in: a later go-live is public again.
+func (r Record) QuotaHidden() bool {
+	return r.QuotaHiddenAt != nil && !r.QuotaHiddenAt.Before(r.PublishedAt)
 }
 
 // EffectiveStatus is the status as the advertiser sees it: a PUBLISHED

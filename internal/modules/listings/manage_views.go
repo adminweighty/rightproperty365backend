@@ -214,7 +214,11 @@ type ManagedView struct {
 	Status      string `json:"status"`
 	StatusLabel string `json:"status_label"`
 	// Public is true while the public sees the listing.
-	Public         bool            `json:"public"`
+	Public bool `json:"public"`
+	// QuotaHidden is true while the listing is kept out of public view
+	// because the account is over its package's limit (API 0.74.0). It
+	// comes back when there is room: archive a listing or change package.
+	QuotaHidden    bool            `json:"quota_hidden"`
 	Review         ReviewState     `json:"review"`
 	PendingChanges *PendingChanges `json:"pending_changes"`
 	// Content is the working copy: the pending changes of a published

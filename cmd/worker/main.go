@@ -339,6 +339,12 @@ func run() error {
 	go app.RunListingExpirySweeps(ctx, listingStore, logger, nil)
 	logger.Info("listing expiry job scheduled", slog.Duration("interval", app.ListingExpirySweepInterval))
 
+	// Listing packages (API 0.74.0): an account over its package's limit gets
+	// a grace period and a notice; when it ends the listings over the limit
+	// are hidden from the public, and come back when there is room.
+	go app.RunPackageQuotaSweeps(ctx, packages.NewPostgresStore(pool), cfg.PackageGraceDays, logger)
+	logger.Info("package quota job scheduled", slog.Duration("interval", packages.OverQuotaSweepInterval), slog.Int("grace_days", cfg.PackageGraceDays))
+
 	// Subscriptions: an ACTIVE subscription whose end has passed is recorded
 	// EXPIRED (and its holder emailed) every few minutes.
 	go app.RunSubscriptionSweeps(ctx, subscriptions.NewService(subscriptions.Deps{Store: subscriptionStore, Logger: logger}), logger)

@@ -473,7 +473,8 @@ func NewRouter(d Deps) (http.Handler, error) {
 	if d.Packages == nil {
 		return nil, errors.New("app: no listing packages store")
 	}
-	packagesSvc := packages.NewService(packages.Deps{Store: d.Packages, Markets: everyMarket{store: d.Markets}, Logger: logger, Now: d.Now})
+	packagesSvc := packages.NewService(packages.Deps{Store: d.Packages, Markets: everyMarket{store: d.Markets}, Logger: logger, Now: d.Now,
+		GraceDays: cfg.PackageGraceDays})
 	packagesH := packages.NewHandler(packagesSvc, logger)
 	manager := listings.NewManager(listingsSvc, manageStore, d.Files, logger)
 	manager.SetQuota(packagesSvc)

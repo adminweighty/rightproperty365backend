@@ -18,9 +18,13 @@
 // approvals can never exceed the limit. An active listing is PUBLISHED with
 // its publication period not over; PAUSED listings do not count.
 //
-// Grace rule: when the limit drops below the number of active listings (a
-// downgrade, or an assignment ending), the listings already live stay live
-// until they expire or are archived; only new go-lives are refused.
+// Grace rule (API 0.74.0, overquota.go): when the limit drops below the
+// number of active listings (a downgrade, or an assignment ending), new
+// go-lives are refused at once and the listings already live stay public
+// for a grace period (PACKAGE_GRACE_DAYS). When it ends and the account is
+// still over, the listings over the limit are hidden from the public, not
+// deleted, until there is room again; the owners are told at the start and
+// at the end. Hidden listings are not counted as active.
 package packages
 
 import (

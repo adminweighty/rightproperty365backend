@@ -25,6 +25,9 @@ type Deps struct {
 	Markets markets.Store
 	Logger  *slog.Logger
 	Now     func() time.Time
+	// GraceDays is PACKAGE_GRACE_DAYS: the over-quota grace the usage view
+	// describes (negative: listings over the limit are never hidden).
+	GraceDays int
 }
 
 // Service implements the packages use cases.
@@ -33,11 +36,12 @@ type Service struct {
 	markets markets.Store
 	logger  *slog.Logger
 	now     func() time.Time
+	grace   int
 }
 
 // NewService builds the service.
 func NewService(d Deps) *Service {
-	s := &Service{store: d.Store, markets: d.Markets, logger: d.Logger, now: d.Now}
+	s := &Service{store: d.Store, markets: d.Markets, logger: d.Logger, now: d.Now, grace: d.GraceDays}
 	if s.now == nil {
 		s.now = time.Now
 	}
@@ -486,7 +490,17 @@ func (s *Service) usage(ctx context.Context, acct Account, market string, all ma
 	if err != nil {
 		return MarketUsage{}, err
 	}
-	return usageOf(marketView(market, all), r, live), nil
+	u := usageOf(marketView(market, all), r, live)
+	if reader, ok := s.store.(OverQuotaReader); ok {
+		st, found, err := reader.OverQuotaState(ctx, acct, market, now)
+		if err != nil {
+			return MarketUsage{}, err
+		}
+		applyOverQuota(&u, st, found, s.grace, now)
+	} else {
+		applyOverQuota(&u, OverQuotaState{}, false, s.grace, now)
+	}
+	return u, nil
 }
 
 // MarketName returns a market's name (its code when unknown).

@@ -17,6 +17,7 @@ must come from a secret store and never appear in a repository, a log or a ticke
 | `DB_MAX_CONNS` | Pool size per process (1–100) | `8` | no |
 | `CORS_ALLOWED_ORIGINS` | Exact web origins, comma-separated; also the CSRF allowlist for cookie sessions | `http://localhost:3000` | no |
 | `TRUSTED_PROXIES` | Addresses or networks of the proxies in front of the API (ingress, load balancer), comma-separated. Only requests from them have `X-Forwarded-For` read, so rate limits and audit lines see the real client. Empty: every client behind a proxy shares the proxy's address | — | no |
+| `PACKAGE_GRACE_DAYS` | Days an account over its listing package's limit keeps every listing public before the ones over the limit are hidden (worker, hourly). `0`: at the next check. `off`: never (the old rule) | `14` | no |
 | `PUBLIC_WEB_URL` (alias `WEB_BASE_URL`, deprecated) | Public web origin; every link in email is built from it | `http://localhost:3000` | no |
 | `MAIL_DRIVER` | `resend` or `log`. Unset: `resend` when a key is set, else `log` in development | — | no |
 | `RESEND_API_KEY` | Resend sending key | — | **yes** |

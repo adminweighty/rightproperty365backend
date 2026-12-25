@@ -195,7 +195,48 @@ type MarketUsage struct {
 	OverLimit  bool             `json:"over_limit"`
 	OverBy     int              `json:"over_by"`
 	GraceUntil *time.Time       `json:"grace_until"`
-	Message    string           `json:"message"`
+	// HideOn is when the listings over the limit are hidden from the
+	// public if the account is still over (API 0.74.0); null when it is not
+	// over, when they are already hidden, or when hiding is off.
+	HideOn *time.Time `json:"hide_on"`
+	// Hidden is how many of the account's listings are hidden now for
+	// being over the limit. They are not counted in Used.
+	Hidden  int    `json:"hidden"`
+	Message string `json:"message"`
+}
+
+// applyOverQuota adds the over-quota grace to a usage view: the date the
+// listings over the limit are hidden, or how many are hidden already.
+func applyOverQuota(u *MarketUsage, st OverQuotaState, found bool, graceDays int, now time.Time) {
+	if found {
+		u.Hidden = st.Hidden
+	}
+	if u.Hidden > 0 {
+		u.Message += fmt.Sprintf(" %d of your listings %s hidden from the public because the account was over its limit. Nothing was deleted: "+
+			"they come back as soon as there is room (archive a listing, or move to a larger package).", u.Hidden, isAre(u.Hidden))
+	}
+	if !u.OverLimit || graceDays < 0 || u.Package == nil || u.Limit == nil {
+		return
+	}
+	hideOn := now.AddDate(0, 0, graceDays)
+	if found && st.EnforcedAt == nil {
+		hideOn = st.GraceEndsAt
+	}
+	u.HideOn = &hideOn
+	u.Message = fmt.Sprintf("%d active listings on the %s package, which allows %d. If the account is still over the limit on %s, the %d over it "+
+		"(paused ones first, then the ones published longest ago) are hidden from the public until it is back within the limit. Nothing is deleted. "+
+		"Archive listings or move to a larger package to keep them all public.",
+		u.Used, u.Package.Name, *u.Limit, hideOn.Format(DateLayout), u.OverBy)
+	if u.Hidden > 0 {
+		u.Message += fmt.Sprintf(" %d %s hidden already.", u.Hidden, isAre(u.Hidden))
+	}
+}
+
+func isAre(n int) string {
+	if n == 1 {
+		return "is"
+	}
+	return "are"
 }
 
 // usageOf builds the usage view from the resolved package and the expiries
