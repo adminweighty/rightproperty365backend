@@ -48,6 +48,12 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, r, http.StatusNotFound, CodeOrganisationNotFound, "This organisation does not exist.", nil)
 	case errors.Is(err, ErrOrganisationState):
 		httpx.WriteError(w, r, http.StatusConflict, CodeOrganisationState, "The organisation's status does not allow this. Reload it and try again.", nil)
+	case errors.Is(err, ErrDeletionRequestNotFound):
+		httpx.WriteError(w, r, http.StatusNotFound, CodeDeletionRequestNotFound, "We could not find a deletion request with that reference.", nil)
+	case errors.Is(err, ErrDeletionRequestOpen):
+		httpx.WriteError(w, r, http.StatusConflict, CodeDeletionRequestOpen, "You already have a deletion request in progress.", nil)
+	case errors.Is(err, ErrDeletionRequestState):
+		httpx.WriteError(w, r, http.StatusConflict, CodeDeletionRequestState, "The request's status does not allow this. Reload it and try again.", nil)
 	case errors.Is(err, ErrState):
 		httpx.WriteError(w, r, http.StatusConflict, CodeUserState, "The account's status does not allow this. Reload it and try again.", nil)
 	case errors.Is(err, ErrSelf):
@@ -356,6 +362,8 @@ type deletedView struct {
 	ListingsWithdrawn      int    `json:"listings_withdrawn"`
 	ListingsUnassigned     int    `json:"listings_unassigned"`
 	SubscriptionsCancelled int    `json:"subscriptions_cancelled"`
+	// DeletionRequest is the record of a self-service deletion (API 0.73.0).
+	DeletionRequest *DeletionStatusView `json:"deletion_request,omitempty"`
 }
 
 func deletedOf(d Deleted) deletedView {
@@ -401,7 +409,7 @@ func (h *Handler) DeleteSelf(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &body) {
 		return
 	}
-	out, err := h.svc.DeleteSelf(r.Context(), p, body.Password)
+	out, request, err := h.svc.DeleteSelfTracked(r.Context(), p, body.Password)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -409,7 +417,13 @@ func (h *Handler) DeleteSelf(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{Name: auth.SessionCookieName, Value: "", Path: "/", Expires: time.Unix(0, 0), MaxAge: -1,
 		HttpOnly: true, Secure: h.secureCookie, SameSite: http.SameSiteLaxMode})
 	private(w)
-	httpx.WriteJSON(w, http.StatusOK, deletedOf(out))
+	view := deletedOf(out)
+	if request != nil {
+		// The reference opens the status page after the account is gone.
+		status := deletionStatusView(*request)
+		view.DeletionRequest = &status
+	}
+	httpx.WriteJSON(w, http.StatusOK, view)
 }
 
 type auditPage struct {

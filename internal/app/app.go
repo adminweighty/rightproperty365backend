@@ -318,9 +318,12 @@ type Deps struct {
 	// The Reference store must also implement reference.AdminStore.
 	Accounts      accounts.Store
 	AccountMailer accounts.Mailer
-	Subscriptions subscriptions.Store
-	Reports       reports.Store
-	AdminAudit    adminaudit.Log
+	// DeletionRequests keeps the tracked account deletion requests (API
+	// 0.73.0; nil means an in-memory store).
+	DeletionRequests accounts.DeletionRequestStore
+	Subscriptions    subscriptions.Store
+	Reports          reports.Store
+	AdminAudit       adminaudit.Log
 
 	// Saved holds the listings customers saved (API 0.27.0).
 	Saved saved.Store
@@ -852,7 +855,10 @@ func NewRouter(d Deps) (http.Handler, error) {
 		CheckoutGuard: func(ctx context.Context, id uuid.UUID) error { return invoicesSvc.CheckoutGuard(ctx, id) }})
 	paymentsH := payments.NewHandler(paymentsSvc, logger)
 	subscriptionsH := subscriptions.NewHandler(subscriptionsSvc, logger)
-	accountsSvc := accounts.NewService(accounts.Deps{Store: d.Accounts, Audit: d.AdminAudit, Mailer: accountMailer,
+	if d.DeletionRequests == nil {
+		d.DeletionRequests = accounts.NewMemoryDeletionRequests()
+	}
+	accountsSvc := accounts.NewService(accounts.Deps{Store: d.Accounts, Audit: d.AdminAudit, Mailer: accountMailer, DeletionRequests: d.DeletionRequests,
 		Subscriptions: AccountSubscriptions(d.Subscriptions, d.Now), Logger: logger, Now: d.Now})
 	accountsH := accounts.NewHandler(accountsSvc, logger, secure)
 	// An administrator managing an account's listings for it (API 0.69.0).
@@ -1148,6 +1154,13 @@ func NewRouter(d Deps) (http.Handler, error) {
 		// Deleting one's own account, confirmed with the password. It shares
 		// the sign-in bucket (a password is checked).
 		r.With(auth.RequireAuth, authLimiter.Middleware).Delete("/me", accountsH.DeleteSelf)
+		// Account deletion as a tracked request (API 0.73.0). The status is
+		// read with the reference alone, also once the account is gone.
+		r.With(auth.RequireAuth).Get("/me/deletion-request", accountsH.OwnDeletionRequest)
+		r.With(auth.RequireAuth, authLimiter.Middleware).Post("/me/deletion-request", accountsH.RequestDeletion)
+		r.With(auth.RequireAuth, authLimiter.Middleware).Delete("/me/deletion-request", accountsH.WithdrawDeletionRequest)
+		r.With(authLimiter.Middleware).Get("/account-deletion-requests/{reference}", accountsH.DeletionStatus)
+		r.Get("/account-deletion/retained", accountsH.DeletionRetention)
 
 		// Subscriptions: the plans the caller may take, and their own
 		// subscriptions and those of the organisations they own (404 for
@@ -1788,6 +1801,17 @@ func NewRouter(d Deps) (http.Handler, error) {
 			r.Route("/packages", func(r chi.Router) {
 				r.Use(auth.RequirePlatformRole(packages.AdminRoles()...))
 				packagesH.AdminRoutes(r, adminLimiter.Middleware)
+			})
+			// The queue of account deletion requests (API 0.73.0).
+			r.Route("/deletion-requests", func(r chi.Router) {
+				r.Use(auth.RequirePlatformRole(accounts.ReadRoles()...))
+				r.Get("/", accountsH.ListDeletionRequests)
+				r.Group(func(r chi.Router) {
+					r.Use(auth.RequirePlatformRole(accounts.ManageRoles()...), adminLimiter.Middleware)
+					r.Post("/{id}/verify", accountsH.VerifyDeletionRequest)
+					r.Post("/{id}/approve", accountsH.ApproveDeletionRequest)
+					r.Post("/{id}/reject", accountsH.RejectDeletionRequest)
+				})
 			})
 			// Organisations (API 0.72.0): read by those who read accounts;
 			// suspended with a reason and reinstated by those who manage them.

@@ -181,7 +181,9 @@ func run() error {
 		agreementStore agreements.Store
 		// The administrators' area: accounts, subscriptions, reports and
 		// the administrators' audit trail.
-		accountStore      accounts.Store
+		accountStore accounts.Store
+		// nil without a database: the app then keeps deletion requests in memory.
+		deletionRequests  accounts.DeletionRequestStore
 		subscriptionStore subscriptions.Store
 		reportStore       reports.Store
 		adminAuditLog     adminaudit.Log
@@ -637,6 +639,7 @@ func run() error {
 		leaseStore = leases.NewPostgresStore(pool)
 		agreementStore = agreements.NewPostgresStore(pool)
 		accountStore = accounts.NewPostgresStore(pool)
+		deletionRequests = accounts.NewPostgresDeletionRequests(pool)
 		subscriptionStore = subscriptions.NewPostgresStore(pool)
 		reportStore = reports.NewPostgresStore(pool)
 		savedStore = saved.NewPostgresStore(pool)
@@ -736,6 +739,7 @@ func run() error {
 		Agreements:        agreementStore,
 		Files:             files,
 		Accounts:          accountStore,
+		DeletionRequests:  deletionRequests,
 		Subscriptions:     subscriptionStore,
 		Reports:           reportStore,
 		AdminAudit:        adminAuditLog,

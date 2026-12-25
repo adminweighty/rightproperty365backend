@@ -87,6 +87,8 @@ func Templates() []Template {
 		{"account-suspended", "Account suspended by an administrator (to the account)", true},
 		{"account-reactivated", "Account reactivated by an administrator (to the account)", true},
 		{"account-deletion-completed", "Account deletion completed (to the address the account had)", true},
+		{"account-deletion-requested", "Account deletion request received, with its reference (to the account)", true},
+		{"account-deletion-rejected", "Account deletion request not carried out, with the reason (to the account)", true},
 		{"subscription-invoice", "Subscription requested or renewal asked for: the invoice to pay (to the requester)", true},
 		{"subscription-activated", "Payment recorded, subscription active (to the requester)", true},
 		{"subscription-rejected", "Subscription request not approved (to the requester)", true},
@@ -118,8 +120,6 @@ func Templates() []Template {
 		{"request-customer-replied", "The customer answered on a property request (to the assigned member or direct seller, else the organisation's owners and managers)", true},
 		{"renewal-invoice", "Renewal invoice issued, sent again, or overdue (to the payer: the subscriber, or the organisation's owners and managers)", true},
 		{"payment-received", "Payment of a renewal invoice recorded, with the receipt (to the payer, as above)", true},
-
-		{"account-deletion-requested", "Account deletion requested", false},
 	}
 }
 

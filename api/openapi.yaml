@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: RightProperty365 API
-  version: 0.72.0
+  version: 0.73.0
   summary: Global property marketplace API (every country; Zimbabwe and the United Kingdom first).
   description: |
     Versioned REST API for RightProperty365.
@@ -15,6 +15,19 @@ info:
       returned as `trace_id` in error bodies.
     - Timestamps are RFC 3339 in UTC.
     - Request bodies must be `application/json`, at most 64 KB, and must not contain unknown fields.
+
+    Account deletion as a tracked request (new in 0.73.0)
+    - Deleting an account stays self-service and immediate (`DELETE /v1/me`, with the password).
+      Its answer now carries `deletion_request` (`reference`, `status: COMPLETED`).
+    - Someone who cannot do that (no password on the account, or `409 SOLE_OWNER`) asks with
+      `POST /v1/me/deletion-request`. Account administration takes the request through
+      `REQUESTED` > `VERIFYING` > `PROCESSING` > `COMPLETED`, or closes it `REJECTED` with a
+      reason; the person may withdraw it (`WITHDRAWN`). The person is emailed the reference when
+      the request is recorded, and the reason when it is rejected.
+    - `GET /v1/account-deletion-requests/{reference}` needs no session: the reference
+      (`DEL-XXXX-XXXX-XXXX-XXXX`, not case sensitive) is the key, so the status can be read after
+      the account is gone. It names nobody. Every answer carries `retained`: what is kept after
+      deletion and why. `GET /v1/account-deletion/retained` is that statement alone.
 
     Suspending an organisation (new in 0.72.0)
     - `GET /v1/admin/organisations` lists businesses; `POST /v1/admin/organisations/{id}/suspend`
@@ -9448,6 +9461,273 @@ paths:
           description: "See the summary above."
         "400":
           $ref: "#/components/responses/ValidationFailed"
+  /v1/me/deletion-request:
+    get:
+      tags: [account]
+      operationId: getOwnDeletionRequest
+      summary: The signed-in person's newest deletion request (new in 0.73.0)
+      security:
+        - cookieSession: []
+        - bearerToken: []
+      responses:
+        "200":
+          description: "`request` is null when there has been none. `retained` is always present."
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  request:
+                    allOf: [{ $ref: "#/components/schemas/DeletionRequestStatus" }]
+                    nullable: true
+                  retained:
+                    type: array
+                    items: { type: string }
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+    post:
+      tags: [account]
+      operationId: requestAccountDeletion
+      summary: Ask for the account to be deleted (new in 0.73.0)
+      description: |
+        For someone who cannot use `DELETE /v1/me`. Records a `REQUESTED` request and emails the
+        reference. One open request per account (`409 DELETION_REQUEST_OPEN`). An administrator
+        account is refused (`403 ADMIN_ACCOUNT_CANNOT_SELF_DELETE`).
+      security:
+        - cookieSession: []
+        - bearerToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: { type: string, maxLength: 1000, description: Optional. Read by account administration. }
+      responses:
+        "201":
+          description: The request.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  request: { $ref: "#/components/schemas/DeletionRequestStatus" }
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "409":
+          description: "`DELETION_REQUEST_OPEN`."
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    delete:
+      tags: [account]
+      operationId: withdrawAccountDeletionRequest
+      summary: Withdraw the open deletion request (new in 0.73.0)
+      security:
+        - cookieSession: []
+        - bearerToken: []
+      responses:
+        "200":
+          description: The request, `WITHDRAWN`.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  request: { $ref: "#/components/schemas/DeletionRequestStatus" }
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          description: "`DELETION_REQUEST_NOT_FOUND`: there has been no request."
+        "409":
+          description: "`DELETION_REQUEST_STATE_CONFLICT`: the newest request is already closed."
+
+  /v1/account-deletion-requests/{reference}:
+    get:
+      tags: [account]
+      operationId: getDeletionRequestStatus
+      summary: The status of a deletion request, by its reference (public; new in 0.73.0)
+      description: No session. The reference is the key and is not case sensitive. Rate limited.
+      security: []
+      parameters:
+        - {name: reference, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The request.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  request: { $ref: "#/components/schemas/DeletionRequestStatus" }
+        "404":
+          description: "`DELETION_REQUEST_NOT_FOUND`."
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/account-deletion/retained:
+    get:
+      tags: [account]
+      operationId: getDeletionRetention
+      summary: What is kept after an account is deleted (public; new in 0.73.0)
+      security: []
+      responses:
+        "200":
+          description: Plain sentences.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  retained:
+                    type: array
+                    items: { type: string }
+
+  /v1/admin/deletion-requests:
+    get:
+      tags: [admin]
+      operationId: adminListDeletionRequests
+      summary: The queue of deletion requests (SUPER_ADMIN, PLATFORM_ADMIN, SUPPORT; new in 0.73.0)
+      description: Without `status`, the open requests, oldest first. With it, that status, newest first.
+      security:
+        - cookieSession: []
+      parameters:
+        - {name: status, in: query, schema: {type: string, enum: [REQUESTED, VERIFYING, PROCESSING, COMPLETED, REJECTED, WITHDRAWN]}}
+        - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: page_size, in: query, schema: {type: integer, minimum: 1}}
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/AdminDeletionRequest" }
+                  page: {type: integer}
+                  page_size: {type: integer}
+                  total: {type: integer}
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/admin/deletion-requests/{id}/verify:
+    post:
+      tags: [admin]
+      operationId: adminVerifyDeletionRequest
+      summary: Start checking a deletion request (SUPER_ADMIN, PLATFORM_ADMIN; new in 0.73.0)
+      description: |
+        `REQUESTED` > `VERIFYING`: the administrator is confirming the request is the account holder's.
+      security:
+        - cookieSession: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200":
+          description: The request.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  request: { $ref: "#/components/schemas/AdminDeletionRequest" }
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: "`DELETION_REQUEST_NOT_FOUND`."
+        "409":
+          description: "`DELETION_REQUEST_STATE_CONFLICT`, or on approve `SOLE_OWNER` (the request stays `PROCESSING`)."
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/admin/deletion-requests/{id}/approve:
+    post:
+      tags: [admin]
+      operationId: adminApproveDeletionRequest
+      summary: Approve a deletion request and delete the account (SUPER_ADMIN, PLATFORM_ADMIN; new in 0.73.0)
+      description: |
+        From `VERIFYING` (or `PROCESSING`, to try again): the account is deleted now, as
+        `POST /v1/admin/users/{id}/delete` does, and the request becomes `COMPLETED`. When the
+        deletion is refused (`409 SOLE_OWNER`) the request stays `PROCESSING`.
+      security:
+        - cookieSession: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200":
+          description: The request.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  request: { $ref: "#/components/schemas/AdminDeletionRequest" }
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: "`DELETION_REQUEST_NOT_FOUND`."
+        "409":
+          description: "`DELETION_REQUEST_STATE_CONFLICT`, or on approve `SOLE_OWNER` (the request stays `PROCESSING`)."
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/admin/deletion-requests/{id}/reject:
+    post:
+      tags: [admin]
+      operationId: adminRejectDeletionRequest
+      summary: Reject a deletion request with a reason (SUPER_ADMIN, PLATFORM_ADMIN; new in 0.73.0)
+      description: |
+        Any open request > `REJECTED`. The person is emailed the reason and reads it on the status page.
+      security:
+        - cookieSession: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 3, maxLength: 1000}
+      responses:
+        "200":
+          description: The request.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  request: { $ref: "#/components/schemas/AdminDeletionRequest" }
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: "`DELETION_REQUEST_NOT_FOUND`."
+        "409":
+          description: "`DELETION_REQUEST_STATE_CONFLICT`, or on approve `SOLE_OWNER` (the request stays `PROCESSING`)."
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
   /v1/me/sessions:
     get:
       tags: [account]
@@ -20517,6 +20797,9 @@ components:
                 - CSRF_ORIGIN
                 - INVALID_CREDENTIALS
                 - SIGN_IN_LOCKED
+                - DELETION_REQUEST_NOT_FOUND
+                - DELETION_REQUEST_OPEN
+                - DELETION_REQUEST_STATE_CONFLICT
                 - EMAIL_NOT_VERIFIED
                 - INVALID_TOKEN
                 - RATE_LIMITED
@@ -26546,6 +26829,36 @@ components:
         listings_withdrawn: { type: integer }
         listings_unassigned: { type: integer }
         subscriptions_cancelled: { type: integer }
+        deletion_request:
+          allOf: [{ $ref: "#/components/schemas/DeletionRequestStatus" }]
+          description: The record of a self-service deletion (new in 0.73.0). Show the reference.
+    DeletionRequestStatus:
+      type: object
+      description: A request to delete an account, as its owner sees it (API 0.73.0). Names nobody.
+      required: [reference, status, channel, requested_at, retained]
+      properties:
+        reference: { type: string, example: DEL-7K2M-9QXA-41TB-HW6R }
+        status: { type: string, enum: [REQUESTED, VERIFYING, PROCESSING, COMPLETED, REJECTED, WITHDRAWN] }
+        channel: { type: string, enum: [SELF_SERVICE, REQUEST] }
+        requested_at: { type: string, format: date-time }
+        verifying_at: { type: string, format: date-time, nullable: true }
+        processing_at: { type: string, format: date-time, nullable: true }
+        closed_at: { type: string, format: date-time, nullable: true, description: "When it was completed, rejected or withdrawn." }
+        rejection_reason: { type: string, nullable: true, description: Set when `status` is REJECTED. }
+        retained:
+          type: array
+          items: { type: string }
+          description: What is kept after the account is deleted, in plain sentences.
+    AdminDeletionRequest:
+      allOf:
+        - $ref: "#/components/schemas/DeletionRequestStatus"
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            user_id: { type: string, format: uuid }
+            user_name: { type: string }
+            user_email: { type: string }
+            note: { type: string, description: What the person wrote with the request. }
     AdminOrganisation:
       type: object
       description: A business as account administration sees it (API 0.72.0).

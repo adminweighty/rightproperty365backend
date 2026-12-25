@@ -4,16 +4,17 @@ Account deletion requested
 
 Hello Tariro Moyo,
 
-We received your request to delete your RightProperty365 account.
+We received your request to delete your RightProperty365 account. Our team will confirm that the request is yours and then delete the account.
 
-Scheduled for: 14 December 2026
+Reference: DEL-7K2M-9QXA-41TB-HW6R
+Status: Requested
 
-Until then you can cancel the request by signing in.
+Keep this reference. It shows the status of the request at any time, also after the account is gone, and you do not need to sign in to use it.
 
-If you did not ask for this, sign in and cancel the request, then change your password.
+If you did not ask for this, sign in, withdraw the request and change your password.
 
-Sign in:
-https://rightproperty365.com/sign-in
+See the status:
+https://rightproperty365.com/account-deletion/DEL-7K2M-9QXA-41TB-HW6R
 
 --
 You are receiving this because deletion was requested for your RightProperty365 account.

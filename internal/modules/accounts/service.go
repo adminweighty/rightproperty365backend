@@ -59,8 +59,11 @@ type Deps struct {
 	// Subscriptions returns the subscriptions of a person and of the
 	// organisations they own (nil: none).
 	Subscriptions func(ctx context.Context, userID uuid.UUID, organisationIDs []uuid.UUID) ([]SubscriptionInfo, error)
-	Logger        *slog.Logger
-	Now           func() time.Time
+	// DeletionRequests keeps the tracked deletion requests (API 0.73.0;
+	// nil: none are kept and the request routes fail).
+	DeletionRequests DeletionRequestStore
+	Logger           *slog.Logger
+	Now              func() time.Time
 }
 
 // Service is account administration.
@@ -288,36 +291,52 @@ func (s *Service) Delete(ctx context.Context, p *auth.Principal, id uuid.UUID, r
 // their password again. An administrator account cannot delete itself (its
 // password is changed with cmd/adminctl, and so is its removal).
 func (s *Service) DeleteSelf(ctx context.Context, p *auth.Principal, password string) (Deleted, error) {
+	out, _, err := s.DeleteSelfTracked(ctx, p, password)
+	return out, err
+}
+
+// DeleteSelfTracked is DeleteSelf with the COMPLETED deletion request it
+// leaves (API 0.73.0; nil when none could be recorded).
+func (s *Service) DeleteSelfTracked(ctx context.Context, p *auth.Principal, password string) (Deleted, *DeletionRequest, error) {
+	out, at, err := s.deleteSelf(ctx, p, password)
+	if err != nil {
+		return Deleted{}, nil, err
+	}
+	return out, s.recordSelfDeletion(ctx, p.UserID, at), nil
+}
+
+func (s *Service) deleteSelf(ctx context.Context, p *auth.Principal, password string) (Deleted, time.Time, error) {
 	if password == "" {
-		return Deleted{}, &ValidationError{Fields: map[string]string{"password": "is required"}}
+		return Deleted{}, time.Time{}, &ValidationError{Fields: map[string]string{"password": "is required"}}
 	}
 	a, err := s.d.Store.Account(ctx, p.UserID)
 	if err != nil {
-		return Deleted{}, err
+		return Deleted{}, time.Time{}, err
 	}
 	if a.Administrator() {
-		return Deleted{}, ErrAdminSelfDelete
+		return Deleted{}, time.Time{}, ErrAdminSelfDelete
 	}
 	if a.Status != StatusActive {
-		return Deleted{}, ErrState
+		return Deleted{}, time.Time{}, ErrState
 	}
 	if a.PasswordHash == "" {
-		return Deleted{}, ErrInvalidPassword
+		return Deleted{}, time.Time{}, ErrInvalidPassword
 	}
 	ok, err := identity.VerifyPassword(a.PasswordHash, password)
 	if err != nil {
-		return Deleted{}, err
+		return Deleted{}, time.Time{}, err
 	}
 	if !ok {
-		return Deleted{}, ErrInvalidPassword
+		return Deleted{}, time.Time{}, ErrInvalidPassword
 	}
-	out, err := s.d.Store.Delete(ctx, s.deletion(a, Actor{UserID: p.UserID, Name: a.Name}, true, "Deleted by the account holder.", s.now()))
+	now := s.now()
+	out, err := s.d.Store.Delete(ctx, s.deletion(a, Actor{UserID: p.UserID, Name: a.Name}, true, "Deleted by the account holder.", now))
 	if err != nil {
-		return Deleted{}, err
+		return Deleted{}, time.Time{}, err
 	}
 	s.d.Logger.InfoContext(ctx, "audit", slog.Bool("audit", true), slog.String("event", "account.self_deleted"), slog.String("user_id", p.UserID.String()))
 	s.notifyDeleted(ctx, a)
-	return out, nil
+	return out, now, nil
 }
 
 // Audit returns one page of the administrators' audit trail.

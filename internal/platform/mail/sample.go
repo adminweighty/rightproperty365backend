@@ -161,7 +161,10 @@ func SampleData(name string) Data {
 		d.Name, d.Path, d.InvoiceNumber, d.Amount = "Rudo Moyo", "/account/invoices/0195c0de-0000-7000-8000-00000000b001", "INV-ZW-2026-000042", "USD 34.50"
 		d.Payer, d.ReceiptNumber, d.PaidUntil = "Sample Estates", "RCT-ZW-2026-000017", sampleTime.AddDate(0, 3, 0)
 	case "account-deletion-requested":
-		d.Path, d.DeletionOn = "/sign-in", sampleTime.AddDate(0, 0, 30)
+		d.Path, d.Reference = "/account-deletion/DEL-7K2M-9QXA-41TB-HW6R", "DEL-7K2M-9QXA-41TB-HW6R"
+	case "account-deletion-rejected":
+		d.Path, d.Reference = "/account-deletion/DEL-7K2M-9QXA-41TB-HW6R", "DEL-7K2M-9QXA-41TB-HW6R"
+		d.Reason = "We could not confirm that the request came from the account holder."
 	case "account-deletion-completed":
 		d.Path = "/"
 	case "account-suspended":

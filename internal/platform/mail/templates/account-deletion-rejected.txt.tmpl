@@ -1,0 +1,13 @@
+{{define "subject"}}Your account was not deleted{{end}}
+{{define "heading"}}Your account was not deleted{{end}}
+{{define "button"}}See the status{{end}}
+{{define "why"}}You are receiving this because deletion was requested for your RightProperty365 account.{{end}}
+{{define "body"}}{{if .Name}}Hello {{.Name}},{{else}}Hello,{{end}}
+
+We did not delete your RightProperty365 account. Your account is unchanged.
+
+Reference: {{.Reference}}
+Status: Not carried out
+Reason: {{.Reason}}
+
+If you still want the account deleted, sign in and ask again, or reply to this email.{{end}}

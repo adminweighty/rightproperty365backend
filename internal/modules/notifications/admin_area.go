@@ -25,6 +25,21 @@ func (m *AccountMailer) SendAccountDeleted(ctx context.Context, to, name string)
 	return m.send(ctx, "account-deletion-completed", to, mail.Data{Name: name, Path: PathHome})
 }
 
+// PathAccountDeletion is the public status page of a deletion request.
+const PathAccountDeletion = "/account-deletion/"
+
+// SendDeletionRequestReceived implements accounts.DeletionRequestMailer: the
+// request was recorded, with its reference (API 0.73.0).
+func (m *AccountMailer) SendDeletionRequestReceived(ctx context.Context, to, name, reference string) error {
+	return m.send(ctx, "account-deletion-requested", to, mail.Data{Name: name, Reference: reference, Path: PathAccountDeletion + reference})
+}
+
+// SendDeletionRequestRejected implements accounts.DeletionRequestMailer.
+func (m *AccountMailer) SendDeletionRequestRejected(ctx context.Context, to, name, reference, reason string) error {
+	return m.send(ctx, "account-deletion-rejected", to, mail.Data{Name: name, Reference: reference,
+		Reason: mail.SafePreview(reason, accounts.MaxReasonRunes), Path: PathAccountDeletion + reference})
+}
+
 // SetSuspensionReasons supplies the administrator's reason behind an
 // ACCOUNT_SUSPENDED event (read at send time, like every personal detail).
 func (h *Handlers) SetSuspensionReasons(reason func(ctx context.Context, userID uuid.UUID) (string, error)) {
