@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
 
 	"rightproperty365.com/backend/internal/platform/i18n"
@@ -318,3 +319,17 @@ func PrivateNoStore(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+// Compress compresses text answers (JSON, CSV, plain text, HTML, XML, YAML,
+// SVG) with gzip or deflate for a client that sends Accept-Encoding, and adds
+// "Vary: Accept-Encoding". Images, PDFs and other binary answers are sent as
+// they are: they are compressed already. Answers carry no secret that a
+// request can also choose the content of, so compression gives nothing away.
+var Compress = middleware.Compress(5,
+	"application/json",
+	"application/problem+json",
+	"application/xml",
+	"application/yaml",
+	"image/svg+xml",
+	"text/*",
+)

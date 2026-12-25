@@ -935,6 +935,8 @@ func NewRouter(d Deps) (http.Handler, error) {
 		httpx.Recover(logger),
 		httpx.SecurityHeaders(secure),
 		httpx.CORS(cfg.CORSAllowedOrigins),
+		// Text answers are compressed for a client that asks (API 0.83.0).
+		httpx.Compress,
 		httpx.BodyLimitFunc(func(r *http.Request) int64 {
 			switch {
 			case isLogoUpload(r):
@@ -1775,7 +1777,8 @@ func NewRouter(d Deps) (http.Handler, error) {
 				r.Use(httpx.PrivateNoStore, auth.RequirePlatformRole(legal.AdminRoles()...))
 				legalH.AdminRoutes(r, adminLimiter.Middleware)
 			})
-			// Tax rules (API 0.43.0): SUPER_ADMIN, FINANCE_ADMIN. Applied nowhere yet.
+			// Tax rules (API 0.43.0): SUPER_ADMIN, FINANCE_ADMIN. The rule in
+			// force is applied to subscription invoices (invoices.Service).
 			r.Route("/tax-rules", func(r chi.Router) {
 				r.Use(httpx.PrivateNoStore, auth.RequirePlatformRole(tax.AdminRoles()...))
 				taxH.Routes(r, adminLimiter.Middleware)
