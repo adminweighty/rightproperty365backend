@@ -36,6 +36,12 @@ func SampleData(name string) Data {
 		d.Path, d.Reference, d.RequestType = "/", "RP-7K2M9Q4D", RequestTypeName("STAY_REQUEST")
 		d.ListingTitle, d.ListingRef = "Thatched lodge near the Falls for up to eight guests", "RP-ZW-10019"
 		d.Stay = StayText("2026-12-05", "2026-12-08", 3, 2)
+	case "property-request-unanswered", "property-request-escalated":
+		d.Name, d.Path, d.Reference, d.RequestType = "Tendai Ncube", "/agent/requests", "RP-7K2M9Q4D", RequestTypeName("VIEWING_REQUEST")
+		d.ListingTitle, d.ListingRef, d.StatusText = "Thatched lodge near the Falls for up to eight guests", "RP-ZW-10019", "3 days"
+		if name == "property-request-escalated" {
+			d.ActorName = "Rudo Moyo"
+		}
 	case "property-request-new":
 		d.Name, d.Path, d.Reference, d.RequestType = "Tendai Ncube", "/agent/requests", "RP-7K2M9Q4D", RequestTypeName("STAY_REQUEST")
 		d.ListingTitle, d.ListingRef, d.Preview = "Thatched lodge near the Falls for up to eight guests", "RP-ZW-10019", SafePreview(preview, 140)

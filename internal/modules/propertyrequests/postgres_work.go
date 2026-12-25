@@ -31,7 +31,8 @@ const requestColumns = `pr.id, pr.reference, pr.market_id, pr.listing_id, pr.req
 	pr.exception_resolved_at, pr.exception_resolved_by, COALESCE(pr.exception_resolution_note, ''),
 	pr.message_count, pr.last_message_at, COALESCE(pr.last_message_author, ''), pr.customer_last_read_at, pr.professional_last_read_at,
 	(SELECT lb.branch_id FROM listings lb WHERE lb.id = pr.listing_id),
-	COALESCE(pr.utm_source, ''), COALESCE(pr.utm_medium, ''), COALESCE(pr.utm_campaign, '')`
+	COALESCE(pr.utm_source, ''), COALESCE(pr.utm_medium, ''), COALESCE(pr.utm_campaign, ''),
+	pr.unanswered_reminded_at, pr.unanswered_escalated_at`
 
 const requestFrom = ` FROM property_requests pr LEFT JOIN users u ON u.id = pr.customer_user_id `
 
@@ -59,7 +60,7 @@ func scanRequest(row pgx.Row) (StoredRequest, error) {
 		&checkIn, &checkOut, &guests, &r.CreatedAt, &r.UpdatedAt,
 		&r.ResolvedAt, &r.ResolvedBy, &r.ResolutionNote,
 		&r.MessageCount, &r.LastMessageAt, &r.LastMessageAuthor, &r.CustomerLastReadAt, &r.ProfessionalLastReadAt, &r.ListingBranchID,
-		&r.Campaign.Source, &r.Campaign.Medium, &r.Campaign.Campaign)
+		&r.Campaign.Source, &r.Campaign.Medium, &r.Campaign.Campaign, &r.UnansweredRemindedAt, &r.UnansweredEscalatedAt)
 	if err != nil {
 		return StoredRequest{}, err
 	}

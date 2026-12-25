@@ -57,6 +57,8 @@ func Templates() []Template {
 		{"sign-in-code", "Sign-in code (second step of signing in)", true},
 		{"property-request-received", "Property request received (to the customer)", true},
 		{"property-request-new", "New property request (to the agent or seller)", true},
+		{"property-request-unanswered", "A request has had no reply: the one reminder (to whoever holds it)", true},
+		{"property-request-escalated", "A request has still had no reply (to the organisation's owners and managers)", true},
 		{"business-enquiry-received", "Business enquiry received (to the customer)", true},
 		{"business-enquiry-new", "New business enquiry (to the profile owner)", true},
 		{"onboarding-submitted", "Onboarding application received (to the applicant)", true},

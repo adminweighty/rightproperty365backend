@@ -21,6 +21,8 @@ must come from a secret store and never appear in a repository, a log or a ticke
 | `RENEWAL_INVOICE_DAYS` | Days before a subscription ends that the worker drafts its renewal invoice for the finance administrators. `0` or `off`: never | `14` | no |
 | `RENEWAL_INVOICE_AUTO_ISSUE` | `true`: the drafted renewal invoice is issued at once (numbered and emailed) with no review | `false` | no |
 | `SUBSCRIPTION_REMINDER_DAYS` | Days before a subscription with no renewal ends that the subscriber gets one "ends soon" email. `0` or `off`: never | `7` | no |
+| `REQUEST_REMINDER_HOURS` | Hours a routed request waits with no reply before whoever holds it gets one reminder email. `0` or `off`: never | `24` | no |
+| `REQUEST_ESCALATION_HOURS` | Hours before an unanswered request is escalated, once, to the organisation's owners and managers. `0` or `off`: never | `72` | no |
 | `PUBLIC_WEB_URL` (alias `WEB_BASE_URL`, deprecated) | Public web origin; every link in email is built from it | `http://localhost:3000` | no |
 | `MAIL_DRIVER` | `resend` or `log`. Unset: `resend` when a key is set, else `log` in development | — | no |
 | `RESEND_API_KEY` | Resend sending key | — | **yes** |

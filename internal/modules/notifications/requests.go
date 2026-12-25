@@ -3,7 +3,9 @@ package notifications
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -146,6 +148,70 @@ func (h *Handlers) reroutedNotes(ctx context.Context, ev outbox.Event, add func(
 			Place: h.placeOf(ctx, &info.ListingID), ListingTitle: listingTitle, ListingRef: listingRef, Stay: stay,
 			Preview: mail.SafePreview(info.Message, previewLength), When: occurredAt(ev),
 		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// waitingText is how long a request has waited, in words: "26 hours", "3 days".
+func waitingText(d time.Duration) string {
+	hours := int(d.Hours())
+	switch {
+	case hours < 1:
+		return "less than an hour"
+	case hours == 1:
+		return "1 hour"
+	case hours < 48:
+		return fmt.Sprintf("%d hours", hours)
+	}
+	return fmt.Sprintf("%d days", hours/24)
+}
+
+// unansweredNotes builds the reminder of an unanswered request (to whoever
+// holds it: the assigned agent or direct seller, otherwise the
+// organisation's owners and managers) and its escalation (to the
+// organisation's owners and managers). API 0.76.0. Nothing is sent when the
+// request is gone; neither email carries the message or contact details.
+func (h *Handlers) unansweredNotes(ctx context.Context, ev outbox.Event, add func(template, recipient string, to Person, d mail.Data) error) error {
+	var payload struct {
+		OrganisationID  *uuid.UUID `json:"organisation_id"`
+		RecipientUserID *uuid.UUID `json:"recipient_user_id"`
+	}
+	if err := json.Unmarshal(ev.Payload, &payload); err != nil {
+		return outbox.Permanent(fmt.Errorf("notifications: unreadable %s payload: %w", ev.Type, err))
+	}
+	info, err := h.source.PropertyRequest(ctx, ev.AggregateID)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var listingTitle, listingRef string
+	if h.listing != nil {
+		listingTitle, listingRef, _ = h.listing(ctx, info.ListingID)
+	}
+	d := mail.Data{Path: PathInbox, Reference: info.Reference, RequestType: mail.RequestTypeName(info.RequestType), ListingTitle: listingTitle,
+		ListingRef: listingRef, When: info.CreatedAt, StatusText: waitingText(occurredAt(ev).Sub(info.CreatedAt))}
+	template, people := "property-request-unanswered", info.Recipients
+	if ev.Type == propertyrequests.EventEscalated {
+		if payload.OrganisationID == nil {
+			return nil
+		}
+		template = "property-request-escalated"
+		if people, err = h.source.Recipients(ctx, nil, payload.OrganisationID); err != nil {
+			return err
+		}
+		// Who holds it, for the managers: the assigned person, if any.
+		if payload.RecipientUserID != nil && len(info.Recipients) == 1 {
+			d.ActorName = info.Recipients[0].Name
+		}
+	}
+	for _, person := range people {
+		d := d
+		d.Name = person.Name
+		if err := add(template, recipientKey(person), person, d); err != nil {
 			return err
 		}
 	}

@@ -1,0 +1,20 @@
+{{define "subject"}}A request is waiting for a reply: {{.Reference}}{{end}}
+{{define "heading"}}A request is waiting for a reply{{end}}
+{{define "button"}}Open your inbox{{end}}
+{{define "why"}}You are receiving this because a request routed to you on RightProperty365 has not been answered.{{end}}
+{{define "body"}}{{if .Name}}Hello {{.Name}},{{else}}Hello,{{end}}
+
+A customer sent a request about one of your listings {{.StatusText}} ago and nobody has replied yet. Customers who hear back quickly are far more likely to go ahead.
+
+Reference: {{.Reference}}
+{{if .ListingTitle}}Property: {{.ListingTitle}}
+{{end}}{{if .ListingRef}}Listing reference: {{.ListingRef}}
+{{end}}{{if .RequestType}}Request: {{.RequestType}}
+{{end}}{{if .Stay}}Stay: {{.Stay}}
+{{end}}Received: {{date .When}}
+
+
+{{if .Preview}}Message preview:
+  {{.Preview}}{{end}}
+
+Reply from your inbox, or move the request on once you have spoken to the customer. The message and the customer's contact details are in your inbox. They are not included in this email.{{end}}

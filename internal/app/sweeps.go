@@ -9,6 +9,7 @@ import (
 	"rightproperty365.com/backend/internal/modules/leases"
 	"rightproperty365.com/backend/internal/modules/listings"
 	"rightproperty365.com/backend/internal/modules/packages"
+	"rightproperty365.com/backend/internal/modules/propertyrequests"
 	"rightproperty365.com/backend/internal/modules/subscriptions"
 	"rightproperty365.com/backend/internal/modules/tenancies"
 )
@@ -148,6 +149,29 @@ func RunPackageQuotaSweeps(ctx context.Context, store *packages.PostgresStore, g
 		} else if r.Started+r.Enforced+r.Restored+r.Cleared > 0 {
 			logger.InfoContext(ctx, "package quota sweep", slog.Int("accounts", r.Accounts), slog.Int("grace_started", r.Started),
 				slog.Int("enforced", r.Enforced), slog.Int("hidden", r.Hidden), slog.Int("restored", r.Restored))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// RunUnansweredRequestSweeps reminds and escalates unanswered requests
+// (propertyrequests.SweepUnanswered, API 0.76.0) at start and then every
+// propertyrequests.UnansweredSweepInterval until ctx ends.
+func RunUnansweredRequestSweeps(ctx context.Context, store *propertyrequests.PostgresStore, reminderHours, escalationHours int, logger *slog.Logger) {
+	ticker := time.NewTicker(propertyrequests.UnansweredSweepInterval)
+	defer ticker.Stop()
+	for {
+		start := time.Now()
+		r, err := store.SweepUnanswered(ctx, start.UTC(), time.Duration(reminderHours)*time.Hour, time.Duration(escalationHours)*time.Hour)
+		sweepDone("unanswered_requests", start, err)
+		if err != nil {
+			logger.ErrorContext(ctx, "unanswered request sweep failed", slog.String("error", err.Error()))
+		} else if r.Reminded+r.Escalated > 0 {
+			logger.InfoContext(ctx, "unanswered request sweep", slog.Int("reminded", r.Reminded), slog.Int("escalated", r.Escalated))
 		}
 		select {
 		case <-ctx.Done():

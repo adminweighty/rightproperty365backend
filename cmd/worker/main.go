@@ -376,6 +376,12 @@ func run() error {
 	app.RegisterInvoiceSettlement(dispatcher, invoicesSvc)
 	go app.RunInvoiceSweeps(ctx, invoicesSvc, logger)
 	logger.Info("invoice overdue job scheduled", slog.Duration("interval", invoices.SweepInterval))
+	// Unanswered requests (API 0.76.0): one reminder to whoever holds the
+	// request, then one escalation to the organisation's owners and managers.
+	go app.RunUnansweredRequestSweeps(ctx, propertyrequests.NewPostgresStore(pool), cfg.RequestReminderHours, cfg.RequestEscalationHours, logger)
+	logger.Info("unanswered request job scheduled", slog.Int("reminder_hours", cfg.RequestReminderHours),
+		slog.Int("escalation_hours", cfg.RequestEscalationHours))
+
 	// Scheduled renewals (API 0.75.0): renewal invoices drafted ahead of the
 	// period end, and the one "ends soon" reminder.
 	go app.RunRenewalSweeps(ctx, invoicesSvc, subscriptions.NewService(subscriptions.Deps{Store: subscriptionStore, Logger: logger}),

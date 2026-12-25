@@ -2,6 +2,8 @@ package notifications
 
 import (
 	"context"
+	"encoding/json"
+	"rightproperty365.com/backend/internal/platform/outbox"
 	"strings"
 	"testing"
 	"time"
@@ -109,5 +111,61 @@ func TestInvitationEmail(t *testing.T) {
 		if strings.Contains(r.Key, token) {
 			t.Fatal("the notification key contains the token")
 		}
+	}
+}
+
+// An unanswered request: the reminder goes to whoever holds it, the
+// escalation to the organisation's owners and managers; neither carries the
+// customer's message or contact details.
+func TestUnansweredRequestEmails(t *testing.T) {
+	f := newFixture(t)
+	created := f.propertyRequest(7, nil) // Chipo Dube's listing, Sample Estates
+	payload, err := json.Marshal(map[string]any{"organisation_id": devseed.SampleEstates.ID, "recipient_user_id": nil})
+	if err != nil {
+		t.Fatal(err)
+	}
+	later := created.CreatedAt.Add(75 * time.Hour)
+	ev := func(eventType string) outbox.Event {
+		return outbox.Event{ID: uuid.New(), Type: eventType, AggregateType: propertyrequests.AggregatePropertyRequest, AggregateID: created.AggregateID,
+			Payload: payload, CreatedAt: later}
+	}
+	for _, c := range []struct{ event, template, want string }{
+		{propertyrequests.EventUnanswered, "property-request-unanswered", "nobody has replied yet"},
+		{propertyrequests.EventEscalated, "property-request-escalated", "nobody on your team has replied"},
+	} {
+		if err := f.handle(ev(c.event)); err != nil {
+			t.Fatal(err)
+		}
+		mails := f.sender.byKind(c.template)
+		if len(mails) == 0 {
+			t.Fatalf("no %s email", c.template)
+		}
+		for _, m := range mails {
+			if !strings.Contains(m.Text, c.want) || !strings.Contains(m.Text, "Reference: RP-") {
+				t.Fatalf("%s:\n%s", c.template, m.Text)
+			}
+			for _, secret := range []string{"tariro@example.com", "123 4567", customerMessage} {
+				if strings.Contains(m.Text, secret) || strings.Contains(m.HTML, secret) {
+					t.Fatalf("%s carries the customer's details (%q)", c.template, secret)
+				}
+			}
+		}
+	}
+	owners := false
+	for _, m := range f.sender.byKind("property-request-escalated") {
+		owners = owners || m.To == devseed.EstatesOwnerEmail
+	}
+	if !owners {
+		t.Fatalf("the escalation did not reach the organisation's owner: %q", recipients(f.sender.byKind("property-request-escalated")))
+	}
+	// A direct seller's request has nobody to escalate to.
+	none, _ := json.Marshal(map[string]any{"organisation_id": nil})
+	before := len(f.sender.byKind("property-request-escalated"))
+	if err := f.handle(outbox.Event{ID: uuid.New(), Type: propertyrequests.EventEscalated, AggregateType: propertyrequests.AggregatePropertyRequest,
+		AggregateID: created.AggregateID, Payload: none, CreatedAt: later}); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.sender.byKind("property-request-escalated")) != before {
+		t.Fatal("an escalation with no organisation sent email")
 	}
 }

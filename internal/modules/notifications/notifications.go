@@ -655,6 +655,7 @@ func EventTypes() []string {
 		propertyrequests.EventReplied,
 		propertyrequests.EventCustomerReplied,
 		propertyrequests.EventRerouted,
+		propertyrequests.EventUnanswered, propertyrequests.EventEscalated,
 		businessenquiries.EventBusinessEnquiryCreated,
 		identity.EventUserEmailVerified,
 		identity.EventPasswordChanged,
@@ -865,6 +866,11 @@ func (h *Handlers) build(ctx context.Context, ev outbox.Event) ([]plan, error) {
 
 	case propertyrequests.EventRerouted:
 		if err := h.reroutedNotes(ctx, ev, add); err != nil {
+			return nil, err
+		}
+
+	case propertyrequests.EventUnanswered, propertyrequests.EventEscalated:
+		if err := h.unansweredNotes(ctx, ev, add); err != nil {
 			return nil, err
 		}
 

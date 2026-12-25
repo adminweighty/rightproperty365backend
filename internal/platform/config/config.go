@@ -161,6 +161,15 @@ type Config struct {
 	RenewalInvoiceDays       int
 	RenewalInvoiceAutoIssue  bool
 	SubscriptionReminderDays int
+
+	// Unanswered requests (API 0.76.0). RequestReminderHours is
+	// REQUEST_REMINDER_HOURS: how long a routed request waits with nobody
+	// answering before whoever holds it is reminded (default 24).
+	// RequestEscalationHours is REQUEST_ESCALATION_HOURS: how long before
+	// the organisation's owners and managers are told (default 72). 0 or
+	// "off" switches either off.
+	RequestReminderHours   int
+	RequestEscalationHours int
 	// AdminMFARequired is ADMIN_MFA_REQUIRED: administrators without an
 	// authenticator app get enrolment-only sessions. Default true in
 	// production, false in development and staging.
@@ -593,6 +602,23 @@ func FromLookup(get func(string) string) (Config, error) {
 		}
 		return n
 	}
+	hours := func(key string, def int) int {
+		raw := strings.ToLower(val(key, ""))
+		if raw == "" {
+			return def
+		}
+		if raw == "off" {
+			return 0
+		}
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 || n > 720 {
+			errs = append(errs, errors.New(key+" must be a whole number of hours from 0 to 720, or off"))
+			return def
+		}
+		return n
+	}
+	cfg.RequestReminderHours = hours("REQUEST_REMINDER_HOURS", 24)
+	cfg.RequestEscalationHours = hours("REQUEST_ESCALATION_HOURS", 72)
 	cfg.RenewalInvoiceDays = days("RENEWAL_INVOICE_DAYS", 14)
 	cfg.SubscriptionReminderDays = days("SUBSCRIPTION_REMINDER_DAYS", 7)
 	if raw := val("RENEWAL_INVOICE_AUTO_ISSUE", ""); raw != "" {

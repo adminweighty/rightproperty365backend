@@ -222,6 +222,10 @@ type StoredRequest struct {
 	ListingBranchID *uuid.UUID
 	// Campaign is where the customer's visit came from (API 0.58.0).
 	Campaign attribution.Campaign
+	// UnansweredRemindedAt and UnansweredEscalatedAt: when the worker sent
+	// the reminder and the escalation of an unanswered request (API 0.76.0).
+	UnansweredRemindedAt  *time.Time
+	UnansweredEscalatedAt *time.Time
 }
 
 // branchHides reports whether the caller's branch pin hides the request.
@@ -412,6 +416,9 @@ type WorkStore interface {
 	// AddNote stores a note and its NOTE_ADDED timeline entry (which never
 	// carries the note's text) after allow accepted the current row.
 	AddNote(ctx context.Context, note Note, allow func(current StoredRequest) error) error
+	// ListUnanswered returns one page of the routed requests nobody has
+	// answered (unanswered.go), the longest-waiting first, and the total.
+	ListUnanswered(ctx context.Context, f UnansweredFilter) ([]StoredRequest, int, error)
 	// ListExceptions returns one page of routing exceptions, oldest first
 	// (the longest-waiting first), and the total.
 	ListExceptions(ctx context.Context, f ExceptionFilter) ([]StoredRequest, int, error)

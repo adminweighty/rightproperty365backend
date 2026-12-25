@@ -1787,6 +1787,10 @@ func NewRouter(d Deps) (http.Handler, error) {
 				r.With(requestWorkLimiter.Middleware).Post("/{id}/assign", requestsH.RerouteException)
 			})
 
+			// Requests nobody has answered (API 0.76.0): the same roles and
+			// market limits as the routing exceptions. No contact details.
+			r.With(auth.RequirePlatformRole(propertyrequests.ExceptionAdminRoles()...)).Get("/unanswered-requests", requestsH.Unanswered)
+
 			// Moderating reviews of service providers (API 0.36.4):
 			// SUPER_ADMIN, CONTENT_ADMIN and MODERATOR. Every action is in
 			// the admin audit.

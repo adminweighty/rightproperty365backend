@@ -523,3 +523,56 @@ func TestRoutingExceptions(t *testing.T) {
 		}
 	})
 }
+
+// The administrators' queue of unanswered requests (API 0.76.0).
+func TestUnansweredRequestQueue(t *testing.T) {
+	e := newEnv(t)
+	c := newCast(e)
+	const queue = "/v1/admin/unanswered-requests"
+	sent := e.sent(e.propertyRequest(1))
+	super := withCookie(e.admin())
+
+	wantError(t, e.get(queue), http.StatusUnauthorized, httpx.CodeUnauthenticated)
+	wantError(t, e.get(queue, c.as(identity.SeedConsumerEmail)), http.StatusForbidden, httpx.CodeForbidden)
+	wantError(t, e.get(queue, withCookie(e.platformAdmin("moderator@example.test", auth.PlatformModerator, ""))), http.StatusForbidden, httpx.CodeForbidden)
+	wantStatus(t, e.get(queue+"?min_hours=-1", super), http.StatusBadRequest)
+	wantStatus(t, e.get(queue+"?min_hours=9999", super), http.StatusBadRequest)
+
+	find := func(query string, who reqOpt) (obj, int) {
+		t.Helper()
+		rec := e.get(queue+query, who)
+		wantStatus(t, rec, http.StatusOK)
+		body := decode[obj](t, rec)
+		for _, raw := range list(body, "items") {
+			if item := raw.(map[string]any); item["request_id"] == sent {
+				return item, int(body["total"].(float64))
+			}
+		}
+		return nil, int(body["total"].(float64))
+	}
+	// Just sent: not waiting 24 hours yet, but listed with no minimum.
+	if item, _ := find("", super); item != nil {
+		t.Fatal("a request sent just now is in the default queue")
+	}
+	item, _ := find("?min_hours=0&page_size=100", super)
+	if item == nil {
+		t.Fatal("the request is not in the queue")
+	}
+	if item["stage"] != propertyrequests.StageNewEnquiry && item["stage"] != propertyrequests.StageAssigned {
+		t.Fatalf("stage: %v", item["stage"])
+	}
+	for _, private := range []string{"contact", "message", "preferred_contact_method"} {
+		if _, ok := item[private]; ok {
+			t.Fatalf("the queue shows %q", private)
+		}
+	}
+	// A day later it is in the default queue; another market's administrator does not see it.
+	e.now = e.now.Add(25 * time.Hour)
+	super = withCookie(e.admin()) // the earlier session has expired
+	if item, _ := find("?page_size=100", super); item == nil || item["waiting_hours"].(float64) != 25 {
+		t.Fatalf("after a day: %v", item)
+	}
+	if item, _ := find("?page_size=100", withCookie(e.platformAdmin("gb.admin@example.test", auth.PlatformMarketAdmin, "GB"))); item != nil {
+		t.Fatal("another market's administrator sees the request")
+	}
+}

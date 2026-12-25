@@ -1,0 +1,20 @@
+{{define "subject"}}A request to your team has had no reply: {{.Reference}}{{end}}
+{{define "heading"}}A request to your team has had no reply{{end}}
+{{define "button"}}Open your inbox{{end}}
+{{define "why"}}You are receiving this because you manage an organisation on RightProperty365 and one of its requests has not been answered.{{end}}
+{{define "body"}}{{if .Name}}Hello {{.Name}},{{else}}Hello,{{end}}
+
+A customer sent a request about one of your organisation's listings {{.StatusText}} ago and nobody on your team has replied.{{if .ActorName}} It is with {{.ActorName}}.{{else}} Nobody has picked it up.{{end}}
+
+Reference: {{.Reference}}
+{{if .ListingTitle}}Property: {{.ListingTitle}}
+{{end}}{{if .ListingRef}}Listing reference: {{.ListingRef}}
+{{end}}{{if .RequestType}}Request: {{.RequestType}}
+{{end}}{{if .Stay}}Stay: {{.Stay}}
+{{end}}Received: {{date .When}}
+
+
+{{if .Preview}}Message preview:
+  {{.Preview}}{{end}}
+
+Open your inbox to reply, or give the request to someone who can. The message and the customer's contact details are in your inbox. They are not included in this email.{{end}}

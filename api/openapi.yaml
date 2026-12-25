@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: RightProperty365 API
-  version: 0.75.0
+  version: 0.76.0
   summary: Global property marketplace API (every country; Zimbabwe and the United Kingdom first).
   description: |
     Versioned REST API for RightProperty365.
@@ -15,6 +15,15 @@ info:
       returned as `trace_id` in error bodies.
     - Timestamps are RFC 3339 in UTC.
     - Request bodies must be `application/json`, at most 64 KB, and must not contain unknown fields.
+
+    Unanswered requests (new in 0.76.0)
+    - A routed request is unanswered while its stage is NEW_ENQUIRY or ASSIGNED. After
+      `REQUEST_REMINDER_HOURS` (24) with whoever holds it, that person (the assigned agent or
+      direct seller, otherwise the organisation's owners and managers) gets one reminder email.
+      After `REQUEST_ESCALATION_HOURS` (72) the organisation's owners and managers get one
+      escalation email. Neither carries the customer's message or contact details.
+    - `GET /v1/admin/unanswered-requests` is the administrators' queue.
+    - Requests already waiting when 0.76.0 was installed are not chased.
 
     Scheduled renewals (new in 0.75.0)
     - The worker drafts the renewal invoice of every active subscription with a period
@@ -11496,6 +11505,76 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RoutingExceptionPage"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "504":
+          $ref: "#/components/responses/Timeout"
+
+  /v1/admin/unanswered-requests:
+    get:
+      tags: [admin]
+      operationId: listUnansweredRequests
+      summary: Routed requests nobody has answered (new in 0.76.0)
+      description: |
+        SUPER_ADMIN, PLATFORM_ADMIN, SUPPORT, and MARKET_ADMIN for its own markets, on an
+        `admin` session (`401` / `403` otherwise). Requests with status RECEIVED whose stage is
+        still NEW_ENQUIRY or ASSIGNED and that were sent at least `min_hours` ago, the
+        longest-waiting first. Items carry no message and no contact details.
+        `Cache-Control: private, no-store`.
+      security:
+        - cookieSession: []
+      parameters:
+        - name: min_hours
+          in: query
+          description: Only requests sent at least this many hours ago.
+          schema: { type: integer, minimum: 0, maximum: 720, default: 24 }
+        - $ref: "#/components/parameters/RequestPage"
+        - $ref: "#/components/parameters/RequestPageSize"
+      responses:
+        "200":
+          description: One page (possibly empty).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, page_size, total, total_pages, min_hours]
+                properties:
+                  page: { type: integer }
+                  page_size: { type: integer }
+                  total: { type: integer }
+                  total_pages: { type: integer }
+                  min_hours: { type: integer }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [request_id, reference, listing_id, listing, request_type, stage, stage_label, recipient_type,
+                        organisation_id, assignee_user_id, assignee_name, created_at, waiting_since, waiting_hours, reminded_at, escalated_at]
+                      properties:
+                        request_id: { type: string, format: uuid }
+                        reference: { type: string }
+                        listing_id: { type: string, format: uuid }
+                        listing:
+                          type: [object, "null"]
+                          description: The listing's slug, title and reference; null when it has no public page.
+                        request_type: { type: string }
+                        stage: { type: string, enum: [NEW_ENQUIRY, ASSIGNED] }
+                        stage_label: { type: string }
+                        recipient_type: { type: string, enum: [AGENT, ORGANISATION, SELLER] }
+                        organisation_id: { type: [string, "null"], format: uuid }
+                        assignee_user_id: { type: [string, "null"], format: uuid, description: "The person who holds it; null in an organisation's inbox." }
+                        assignee_name: { type: [string, "null"] }
+                        created_at: { type: string, format: date-time }
+                        waiting_since: { type: string, format: date-time, description: "When it reached whoever holds it now (the assignment, otherwise created_at)." }
+                        waiting_hours: { type: integer, description: Whole hours since created_at. }
+                        reminded_at: { type: [string, "null"], format: date-time }
+                        escalated_at: { type: [string, "null"], format: date-time }
         "400":
           $ref: "#/components/responses/ValidationFailed"
         "401":
