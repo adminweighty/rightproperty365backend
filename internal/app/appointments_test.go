@@ -1001,3 +1001,53 @@ func TestProposeViewingFromRequest(t *testing.T) {
 		t.Fatalf("declined: %s", declined.Status)
 	}
 }
+
+// API 0.81.0 (FR-020): the most appointments one slot takes. One by default;
+// a professional who raises it may confirm that many at the same time.
+func TestAppointmentSlotCapacity(t *testing.T) {
+	e := newEnv(t)
+	c := newCast(e)
+	consumer, agent := identity.SeedConsumerEmail, identity.SeedAgentEmail
+	confirm := func(a apptBody) *httptest.ResponseRecorder {
+		return c.act(agent, "/v1/inbox/appointments/"+a.ID+"/confirm", nil)
+	}
+	settings := func(capacity any) *httptest.ResponseRecorder {
+		return e.put("/v1/me/appointment-settings", obj{"enabled": false, "timezone": "Africa/Harare", "slot_capacity": capacity}, c.as(agent))
+	}
+
+	// The default is 1, and it is shown.
+	if got := decode[obj](t, e.get("/v1/me/appointment-settings", c.as(agent))); got["slot_capacity"] != float64(1) {
+		t.Fatalf("default: %v", got["slot_capacity"])
+	}
+	for _, bad := range []any{0, 51, -1} {
+		if f := wantError(t, settings(bad), http.StatusBadRequest, httpx.CodeValidationFailed).Error.Fields; f["slot_capacity"] == "" {
+			t.Fatalf("slot_capacity %v: %v", bad, f)
+		}
+	}
+	// A client that does not send it keeps 1.
+	rec := e.put("/v1/me/appointment-settings", obj{"enabled": false, "timezone": "Africa/Harare"}, c.as(agent))
+	wantStatus(t, rec, http.StatusOK)
+	if got := decode[obj](t, rec); got["slot_capacity"] != float64(1) {
+		t.Fatalf("left out: %v", got["slot_capacity"])
+	}
+
+	rec = settings(2)
+	wantStatus(t, rec, http.StatusOK)
+	if got := decode[obj](t, rec); got["slot_capacity"] != float64(2) {
+		t.Fatalf("saved: %v", got["slot_capacity"])
+	}
+
+	// Listings 1, 2 and 5 belong to the same agent: two share the time, the third does not.
+	first := c.book(consumer, e.appointmentInput(1, 48*time.Hour))
+	second := c.book(consumer, e.appointmentInput(2, 48*time.Hour+15*time.Minute))
+	third := c.book(consumer, e.appointmentInput(5, 48*time.Hour+10*time.Minute))
+	wantStatus(t, confirm(first), http.StatusOK)
+	wantStatus(t, confirm(second), http.StatusOK)
+	wantError(t, confirm(third), http.StatusConflict, appointments.CodeSlotTaken)
+
+	// Back to one: the third still cannot be confirmed, and after a cancel
+	// one confirmed appointment is as many as the time takes.
+	wantStatus(t, settings(1), http.StatusOK)
+	c.mustAct(agent, "/v1/inbox/appointments/"+first.ID+"/cancel", obj{"reason": "Owner unavailable"})
+	wantError(t, confirm(third), http.StatusConflict, appointments.CodeSlotTaken)
+}

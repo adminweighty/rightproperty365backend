@@ -179,13 +179,18 @@ func (s *MemoryStore) Update(_ context.Context, id uuid.UUID, decide func(Appoin
 	next := m.Next
 	if next.Status == StatusConfirmed {
 		if key, ok := next.BusyKey(); ok {
+			// As many as the professional's slot capacity (API 0.81.0).
+			sharing := 0
 			for otherID, other := range s.byID {
 				if otherID == id || other.Status != StatusConfirmed {
 					continue
 				}
 				if otherKey, ok := other.BusyKey(); ok && otherKey == key && other.Overlaps(next) {
-					return Appointment{}, ErrSlotTaken
+					sharing++
 				}
+			}
+			if sharing >= s.settings[key].Capacity() {
+				return Appointment{}, ErrSlotTaken
 			}
 		}
 	}

@@ -64,7 +64,7 @@ func availabilityContract(t *testing.T, s availabilityRig, user, market uuid.UUI
 	}
 	opens, closes, note := "13:00", "15:00", "Half day"
 	st := Settings{UserID: user, Enabled: true, Timezone: "Africa/Harare", SlotMinutes: 45, BufferMinutes: 10, LeadTimeHours: 2,
-		HorizonDays: 20, MaxPerDay: 4, UpdatedAt: &now,
+		HorizonDays: 20, MaxPerDay: 4, SlotCapacity: 3, UpdatedAt: &now,
 		WorkingHours: []venues.OpeningRange{{Weekday: 1, Opens: "09:00", Closes: "17:00"}},
 		Exceptions:   []venues.Exception{{Date: "2027-01-04", Opens: &opens, Closes: &closes, Note: &note}}}
 	for range 2 { // an update replaces
@@ -73,7 +73,7 @@ func availabilityContract(t *testing.T, s availabilityRig, user, market uuid.UUI
 		}
 	}
 	got, ok, err := s.Settings(ctx, user)
-	if err != nil || !ok || !got.Enabled || got.SlotMinutes != 45 || got.MaxPerDay != 4 || len(got.WorkingHours) != 1 ||
+	if err != nil || !ok || !got.Enabled || got.SlotMinutes != 45 || got.MaxPerDay != 4 || got.SlotCapacity != 3 || len(got.WorkingHours) != 1 ||
 		len(got.Exceptions) != 1 || *got.Exceptions[0].Opens != "13:00" || *got.Exceptions[0].Note != "Half day" {
 		t.Fatalf("settings: %+v %v %v", got, ok, err)
 	}
@@ -176,6 +176,42 @@ func availabilityContract(t *testing.T, s availabilityRig, user, market uuid.UUI
 	}
 	if n := reminders(a.ID); n != 2 {
 		t.Fatalf("not yet: %d", n)
+	}
+
+	// The slot capacity (API 0.81.0): three confirmed appointments share a
+	// time, a fourth does not; with the capacity back at one, none more.
+	shared := start.Add(96 * time.Hour)
+	confirm := func() error {
+		b := a
+		b.ID, b.Reference, b.StartUTC, b.Status = uuid.New(), "AV"+uuid.NewString()[:6], shared, StatusRequested
+		b.ServiceID, b.ServiceName, b.ServiceChannel, b.RemindedForStart = nil, "", "", nil
+		e := TimelineEntry{ID: uuid.New(), AppointmentID: b.ID, Event: TimelineRequested, ActorType: PartyCustomer, ToStatus: StatusRequested, StartUTC: &shared, At: now}
+		if _, _, err := s.Create(ctx, b, e); err != nil {
+			t.Fatal(err)
+		}
+		_, err := s.Update(ctx, b.ID, func(cur Appointment) (Mutation, error) {
+			m, err := confirmAt(cur, shared, now)
+			m.Entry.ID, m.Entry.AppointmentID, m.Entry.ActorType, m.Entry.FromStatus, m.Entry.ToStatus, m.Entry.At =
+				uuid.New(), cur.ID, PartyProfessional, cur.Status, StatusConfirmed, now
+			m.Next.UpdatedAt = now
+			return m, err
+		})
+		return err
+	}
+	for i := range 3 {
+		if err := confirm(); err != nil {
+			t.Fatalf("place %d of 3: %v", i+1, err)
+		}
+	}
+	if err := confirm(); !errors.Is(err, ErrSlotTaken) {
+		t.Fatalf("a fourth in a slot of three: %v", err)
+	}
+	st.SlotCapacity = 1
+	if err := s.SaveSettings(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	if err := confirm(); !errors.Is(err, ErrSlotTaken) {
+		t.Fatalf("capacity back at one: %v", err)
 	}
 }
 

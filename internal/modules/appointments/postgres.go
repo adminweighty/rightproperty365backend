@@ -289,13 +289,16 @@ func (s *PostgresStore) Update(ctx context.Context, id uuid.UUID, decide func(Ap
 			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`, key.String()); err != nil {
 				return Appointment{}, fmt.Errorf("lock professional: %w", err)
 			}
+			// As many confirmed appointments may share a time as the
+			// professional's slot capacity (API 0.81.0): one unless they
+			// raised it.
 			var taken bool
 			err := tx.QueryRow(ctx, `
-				SELECT EXISTS (
-					SELECT 1 FROM appointments o
+				SELECT (SELECT count(*) FROM appointments o
 					WHERE o.status = 'CONFIRMED' AND o.id <> $1
 					  AND COALESCE(o.recipient_user_id, o.recipient_organisation_id) = $2
-					  AND o.start_at < $4 AND o.end_at > $3)`,
+					  AND o.start_at < $4 AND o.end_at > $3)
+				    >= COALESCE((SELECT slot_capacity FROM appointment_settings WHERE user_id = $2), 1)`,
 				id, key, next.StartUTC, next.EndUTC()).Scan(&taken)
 			if err != nil {
 				return Appointment{}, fmt.Errorf("check overlap: %w", err)

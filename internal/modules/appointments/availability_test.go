@@ -139,3 +139,27 @@ func TestSettingsValidation(t *testing.T) {
 		t.Fatalf("service: %v", err)
 	}
 }
+
+// API 0.81.0 (FR-020): a slot takes as many appointments as the capacity.
+func TestComputeSlotsCapacity(t *testing.T) {
+	loc, _ := time.LoadLocation("Africa/Harare")
+	now := time.Date(2026, 11, 23, 6, 0, 0, 0, loc)
+	s := Settings{Enabled: true, Timezone: "Africa/Harare", WorkingHours: weekdays("09:00", "10:00"), SlotMinutes: 30, HorizonDays: 30}
+	at := func(h, m int) time.Time { return time.Date(2026, 11, 23, h, m, 0, 0, loc) }
+	one := []Busy{{Start: at(9, 0), End: at(9, 30)}}
+	two := append([]Busy{{Start: at(9, 0), End: at(9, 30)}}, one...)
+
+	// The default (0 is read as 1): one appointment fills the slot.
+	if got := ComputeSlots(s, "2026-11-23", 1, 30, one, now)[0]; len(got.Slots) != 1 || got.Slots[0].Remaining != 1 {
+		t.Fatalf("capacity 1: %+v", got.Slots)
+	}
+	// Two places: the slot stays with one place left, and goes when both are taken.
+	s.SlotCapacity = 2
+	got := ComputeSlots(s, "2026-11-23", 1, 30, one, now)[0]
+	if len(got.Slots) != 2 || got.Slots[0].Remaining != 1 || got.Slots[1].Remaining != 2 {
+		t.Fatalf("capacity 2, one booked: %+v", got.Slots)
+	}
+	if got := ComputeSlots(s, "2026-11-23", 1, 30, two, now)[0]; len(got.Slots) != 1 || !got.Slots[0].Start.Equal(at(9, 30)) {
+		t.Fatalf("capacity 2, both booked: %+v", got.Slots)
+	}
+}

@@ -29,13 +29,14 @@ type settingsView struct {
 	LeadTimeHours int                   `json:"lead_time_hours"`
 	HorizonDays   int                   `json:"horizon_days"`
 	MaxPerDay     int                   `json:"max_per_day"`
+	SlotCapacity  int                   `json:"slot_capacity"`
 	UpdatedAt     *time.Time            `json:"updated_at"`
 }
 
 func viewSettings(s Settings) settingsView {
 	v := settingsView{Enabled: s.Enabled, Timezone: s.Timezone, WorkingHours: s.WorkingHours, Exceptions: s.Exceptions,
 		SlotMinutes: s.SlotMinutes, BufferMinutes: s.BufferMinutes, LeadTimeHours: s.LeadTimeHours, HorizonDays: s.HorizonDays,
-		MaxPerDay: s.MaxPerDay, UpdatedAt: s.UpdatedAt}
+		MaxPerDay: s.MaxPerDay, SlotCapacity: s.Capacity(), UpdatedAt: s.UpdatedAt}
 	if v.WorkingHours == nil {
 		v.WorkingHours = []venues.OpeningRange{}
 	}
@@ -191,6 +192,8 @@ func (h *Handler) ArchiveService(w http.ResponseWriter, r *http.Request) {
 type slotView struct {
 	StartUTC time.Time `json:"start_utc"`
 	EndUTC   time.Time `json:"end_utc"`
+	// Remaining is how many more appointments the slot takes (API 0.81.0).
+	Remaining int `json:"remaining"`
 }
 
 type slotDayView struct {
@@ -230,7 +233,7 @@ func (h *Handler) Slots(w http.ResponseWriter, r *http.Request) {
 	for _, d := range ans.Days {
 		v := slotDayView{Date: d.Date, Slots: make([]slotView, 0, len(d.Slots))}
 		for _, s := range d.Slots {
-			v.Slots = append(v.Slots, slotView{StartUTC: s.Start, EndUTC: s.End})
+			v.Slots = append(v.Slots, slotView{StartUTC: s.Start, EndUTC: s.End, Remaining: s.Remaining})
 		}
 		days = append(days, v)
 	}

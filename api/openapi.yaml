@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: RightProperty365 API
-  version: 0.80.0
+  version: 0.81.0
   summary: Global property marketplace API (every country; Zimbabwe and the United Kingdom first).
   description: |
     Versioned REST API for RightProperty365.
@@ -15,6 +15,11 @@ info:
       returned as `trace_id` in error bodies.
     - Timestamps are RFC 3339 in UTC.
     - Request bodies must be `application/json`, at most 64 KB, and must not contain unknown fields.
+
+    Slot capacity (new in 0.81.0, FR-020): `slot_capacity` (1 to 50, default 1) in
+    `GET` / `PUT /v1/me/appointment-settings` is the most appointments one slot takes. `GET /v1/appointments/slots`
+    offers a slot until that many open appointments overlap it and gives each slot `remaining`; a confirm answers
+    `409 SLOT_TAKEN` once that many confirmed appointments share the time. A client that leaves it out keeps 1.
 
     The person's own analytics choice (new in 0.80.0, FR-003 / FR-036): `GET` / `PUT /v1/me/analytics-choice`
     (`ALLOWED`, `REFUSED`, or none yet), also `user.analytics` in `GET /v1/me` and the sign-in answers.
@@ -369,7 +374,8 @@ info:
       horizon and daily maximum (`enabled`). `GET|POST /v1/me/consultation-services`, `PATCH|DELETE .../{id}`: free
       consultation services (name, duration, channel IN_PERSON|VIDEO|PHONE, location, notes); `price` is refused.
     - `GET /v1/appointments/slots?type=&listing_id=|recipient_kind=&recipient_slug=&service_id=&from=&days=` (public):
-      `{configured, timezone, slot_minutes, services, days:[{date, slots:[{start_utc, end_utc}]}]}`.
+      `{configured, timezone, slot_minutes, services, days:[{date, slots:[{start_utc, end_utc, remaining}]}]}`
+      (`remaining`, new in 0.81.0: how many more appointments the slot takes).
     - With the professional's availability on, `start_utc` (appointments, the customer's reschedule) and
       `preferred_slot_utc` (property requests) must be an offered slot start. `service_id` on appointments and
       CONSULTATION_REQUEST; appointments gain `service: {id, name, channel} | null`.
@@ -12075,7 +12081,7 @@ paths:
           application/json:
             schema:
               type: object
-              description: "{enabled, timezone, working_hours:[{weekday, opens, closes}], exceptions:[{date, closed, opens?, closes?, note?}], slot_minutes, buffer_minutes, lead_time_hours, horizon_days, max_per_day}"
+              description: "{enabled, timezone, working_hours:[{weekday, opens, closes}], exceptions:[{date, closed, opens?, closes?, note?}], slot_minutes, buffer_minutes, lead_time_hours, horizon_days, max_per_day, slot_capacity (1 to 50, default 1, optional; new in 0.81.0)}"
       responses:
         "200":
           description: "See the summary above."

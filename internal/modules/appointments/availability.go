@@ -63,13 +63,19 @@ type Settings struct {
 	LeadTimeHours int
 	HorizonDays   int
 	MaxPerDay     int
-	UpdatedAt     *time.Time
+	// SlotCapacity is how many appointments one slot takes (API 0.81.0,
+	// FR-020). 0 is read as 1: one appointment at a time.
+	SlotCapacity int
+	UpdatedAt    *time.Time
 }
+
+// Capacity is how many appointments may share a time: at least 1.
+func (s Settings) Capacity() int { return max(s.SlotCapacity, 1) }
 
 // DefaultSettings are what a professional who never saved any has: off.
 func DefaultSettings(userID uuid.UUID) Settings {
 	return Settings{UserID: userID, Timezone: DefaultTimezone, WorkingHours: []venues.OpeningRange{}, Exceptions: []venues.Exception{},
-		SlotMinutes: 30, LeadTimeHours: 24, HorizonDays: 30}
+		SlotMinutes: 30, LeadTimeHours: 24, HorizonDays: 30, SlotCapacity: 1}
 }
 
 // ConsultationService is a free consultation a professional offers.
@@ -125,6 +131,8 @@ type SettingsInput struct {
 	LeadTimeHours *int                  `json:"lead_time_hours"`
 	HorizonDays   *int                  `json:"horizon_days"`
 	MaxPerDay     *int                  `json:"max_per_day"`
+	// SlotCapacity is optional: an older client leaves it out and keeps 1.
+	SlotCapacity *int `json:"slot_capacity"`
 }
 
 // clock reads "HH:MM" (00:00 to 24:00) as minutes after midnight.
@@ -265,6 +273,7 @@ func (in SettingsInput) apply(userID uuid.UUID, now time.Time) (Settings, error)
 	ints("lead_time_hours", in.LeadTimeHours, &s.LeadTimeHours, 0, 336, 1)
 	ints("horizon_days", in.HorizonDays, &s.HorizonDays, 1, 180, 1)
 	ints("max_per_day", in.MaxPerDay, &s.MaxPerDay, 0, 50, 1)
+	ints("slot_capacity", in.SlotCapacity, &s.SlotCapacity, 1, 50, 1)
 
 	if s.Enabled && len(in.WorkingHours) == 0 && f["working_hours"] == "" {
 		f["working_hours"] = "add at least one range before switching availability on"
@@ -363,7 +372,12 @@ func (in ServiceInput) apply(c *ConsultationService, create bool) error {
 // ---------------------------------------------------------------------------
 
 // Slot is one bookable start.
-type Slot struct{ Start, End time.Time }
+type Slot struct {
+	Start, End time.Time
+	// Remaining is how many more appointments the slot takes (API 0.81.0):
+	// the capacity less the open appointments that overlap it.
+	Remaining int
+}
 
 // SlotDay is a local date's slots.
 type SlotDay struct {
@@ -379,9 +393,10 @@ func (s Settings) window(now time.Time) (from, until time.Time) {
 
 // ComputeSlots returns the slots of `days` local dates from `from` (a local
 // date in the settings' zone), each `length` minutes long, stepped by the
-// slot length inside the working ranges, skipping busy time (widened by the
-// buffer), times outside the booking window, and full days (max_per_day,
-// counting the busy appointments that start on that date).
+// slot length inside the working ranges, skipping full slots (as many busy
+// spans, widened by the buffer, as the slot capacity: one by default), times
+// outside the booking window, and full days (max_per_day, counting the busy
+// appointments that start on that date).
 func ComputeSlots(s Settings, from string, days, length int, busy []Busy, now time.Time) []SlotDay {
 	loc, err := time.LoadLocation(s.Timezone)
 	if err != nil {
@@ -416,14 +431,13 @@ func ComputeSlots(s Settings, from string, days, length int, busy []Busy, now ti
 						continue
 					}
 					slot := Slot{Start: t.UTC(), End: t.Add(size).UTC()}
-					free := true
+					used := 0
 					for _, b := range busy {
 						if slot.Start.Before(b.End.Add(buffer)) && b.Start.Add(-buffer).Before(slot.End) {
-							free = false
-							break
+							used++
 						}
 					}
-					if free {
+					if slot.Remaining = s.Capacity() - used; slot.Remaining > 0 {
 						day.Slots = append(day.Slots, slot)
 					}
 				}

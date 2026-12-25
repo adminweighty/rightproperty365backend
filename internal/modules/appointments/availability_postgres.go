@@ -18,10 +18,10 @@ func (s *PostgresStore) Settings(ctx context.Context, userID uuid.UUID) (Setting
 	var updated time.Time
 	err := s.pool.QueryRow(ctx, `
 		SELECT user_id, enabled, timezone, working_hours, exceptions, slot_minutes, buffer_minutes,
-		       lead_time_hours, horizon_days, max_per_day, updated_at
+		       lead_time_hours, horizon_days, max_per_day, slot_capacity, updated_at
 		FROM appointment_settings WHERE user_id = $1`, userID).Scan(
 		&st.UserID, &st.Enabled, &st.Timezone, &hours, &exceptions, &st.SlotMinutes, &st.BufferMinutes,
-		&st.LeadTimeHours, &st.HorizonDays, &st.MaxPerDay, &updated)
+		&st.LeadTimeHours, &st.HorizonDays, &st.MaxPerDay, &st.SlotCapacity, &updated)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Settings{}, false, nil
 	}
@@ -55,14 +55,15 @@ func (s *PostgresStore) SaveSettings(ctx context.Context, st Settings) error {
 	}
 	_, err = s.pool.Exec(ctx, `
 		INSERT INTO appointment_settings (user_id, enabled, timezone, working_hours, exceptions, slot_minutes, buffer_minutes,
-		                                  lead_time_hours, horizon_days, max_per_day, updated_at)
-		VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, $7, $8, $9, $10, $11)
+		                                  lead_time_hours, horizon_days, max_per_day, updated_at, slot_capacity)
+		VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, $7, $8, $9, $10, $11, $12)
 		ON CONFLICT (user_id) DO UPDATE SET enabled = EXCLUDED.enabled, timezone = EXCLUDED.timezone,
 			working_hours = EXCLUDED.working_hours, exceptions = EXCLUDED.exceptions, slot_minutes = EXCLUDED.slot_minutes,
 			buffer_minutes = EXCLUDED.buffer_minutes, lead_time_hours = EXCLUDED.lead_time_hours,
-			horizon_days = EXCLUDED.horizon_days, max_per_day = EXCLUDED.max_per_day, updated_at = EXCLUDED.updated_at`,
+			horizon_days = EXCLUDED.horizon_days, max_per_day = EXCLUDED.max_per_day, updated_at = EXCLUDED.updated_at,
+			slot_capacity = EXCLUDED.slot_capacity`,
 		st.UserID, st.Enabled, st.Timezone, string(hours), string(exceptions), st.SlotMinutes, st.BufferMinutes,
-		st.LeadTimeHours, st.HorizonDays, st.MaxPerDay, updated)
+		st.LeadTimeHours, st.HorizonDays, st.MaxPerDay, updated, st.Capacity())
 	return err
 }
 
