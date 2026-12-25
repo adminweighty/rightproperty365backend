@@ -61,6 +61,7 @@ import (
 	"rightproperty365.com/backend/internal/platform/config"
 	"rightproperty365.com/backend/internal/platform/database"
 	"rightproperty365.com/backend/internal/platform/elastic"
+	"rightproperty365.com/backend/internal/platform/httpx"
 	"rightproperty365.com/backend/internal/platform/ics"
 	"rightproperty365.com/backend/internal/platform/logging"
 	"rightproperty365.com/backend/internal/platform/mail"
@@ -94,6 +95,13 @@ func run() error {
 	if cfg.AuthDemoCode.IsSet() {
 		// config.Load refused it outside development and staging. Never the code itself.
 		logger.Warn(config.DemoCodeWarning, slog.String("app_env", cfg.Env))
+	}
+
+	// Whose X-Forwarded-For is believed: rate limits and audit lines are keyed
+	// on the client's address (httpx.ClientIP).
+	httpx.SetTrustedProxies(cfg.TrustedProxies)
+	if len(cfg.TrustedProxies) > 0 {
+		logger.Info("trusted proxies set", slog.Int("networks", len(cfg.TrustedProxies)))
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

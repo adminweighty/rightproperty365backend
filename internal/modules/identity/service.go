@@ -535,12 +535,19 @@ func (s *Service) checkCustomerPassword(ctx context.Context, email, password, de
 		return User{}, "", &ValidationError{Fields: fields}
 	}
 
+	// Too many wrong passwords for this address (lockout.go): the same answer
+	// whether or not the address has an account.
+	if err := s.signInLocked(ctx, auth.ScopeCustomer, email); err != nil {
+		return User{}, "", err
+	}
+
 	user, err := s.store.UserByEmail(ctx, email)
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return User{}, "", fmt.Errorf("look up user: %w", err)
 	}
 	if err != nil || user.Status != StatusActive || user.PasswordHash == "" {
 		_, _ = VerifyPassword(s.dummyHash, password)
+		s.signInFailed(ctx, auth.ScopeCustomer, email)
 		return User{}, "", ErrInvalidCredentials
 	}
 	ok, err := VerifyPassword(user.PasswordHash, password)
@@ -551,11 +558,14 @@ func (s *Service) checkCustomerPassword(ctx context.Context, email, password, de
 		// Decided only after the password check so timing does not reveal it.
 		s.audit(ctx, slog.LevelWarn, "customer_sign_in_refused_platform_account", "failure",
 			slog.String("user_id", user.ID.String()), slog.Bool("password_correct", ok))
+		s.signInFailed(ctx, auth.ScopeCustomer, email)
 		return User{}, "", ErrInvalidCredentials
 	}
 	if !ok {
+		s.signInFailed(ctx, auth.ScopeCustomer, email)
 		return User{}, "", ErrInvalidCredentials
 	}
+	s.signInSucceeded(ctx, auth.ScopeCustomer, email)
 	if !user.Verified() {
 		return User{}, "", ErrEmailNotVerified
 	}
@@ -615,6 +625,11 @@ func (s *Service) AdminLogin(ctx context.Context, email, password, delivery, cli
 	if delivery == DeliveryBearer && !s.adminAppSessions {
 		return CodeChallenge{}, ErrAdminAppSessionsDisabled
 	}
+	// Too many wrong passwords for this address (lockout.go), counted apart
+	// from the customer sign-in.
+	if err := s.signInLocked(ctx, auth.ScopeAdmin, email); err != nil {
+		return CodeChallenge{}, err
+	}
 
 	user, err := s.store.UserByEmail(ctx, email)
 	if err != nil && !errors.Is(err, ErrNotFound) {
@@ -651,8 +666,10 @@ func (s *Service) AdminLogin(ctx context.Context, email, password, delivery, cli
 	}
 	if reason != "" {
 		s.audit(ctx, slog.LevelWarn, "admin_sign_in", "failure", append(attrs, slog.String("reason", reason))...)
+		s.signInFailed(ctx, auth.ScopeAdmin, email)
 		return CodeChallenge{}, ErrInvalidCredentials
 	}
+	s.signInSucceeded(ctx, auth.ScopeAdmin, email)
 
 	challenge, err := s.beginChallenge(ctx, user, auth.ScopeAdmin, delivery)
 	if err != nil {

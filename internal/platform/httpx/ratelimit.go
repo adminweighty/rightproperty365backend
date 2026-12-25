@@ -13,9 +13,9 @@ import (
 // IMPORTANT: this limiter is per process. As soon as the API runs more than
 // one instance (autoscaling, blue/green) each instance keeps its own buckets
 // and the effective limit multiplies. Replace it with a shared limiter
-// (e.g. Redis/Valkey or the edge/WAF) before scaling out. It also keys on the
-// connection's peer IP (see ClientIP), which is only meaningful when the API
-// is not behind an untrusted-header-forwarding proxy.
+// (e.g. Redis/Valkey or the edge/WAF) before scaling out. It keys on the
+// client's address (see ClientIP): behind an ingress or a load balancer that
+// is only the real client when TRUSTED_PROXIES names the proxy.
 type RateLimiter struct {
 	mu        sync.Mutex
 	buckets   map[string]*bucket

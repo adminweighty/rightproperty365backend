@@ -1452,7 +1452,9 @@ func TestAuthRateLimit(t *testing.T) {
 	wantError(t, e.post("/v1/auth/register", registerBody("limited@example.com")), http.StatusTooManyRequests, httpx.CodeRateLimited)
 
 	// Another IP and the property-request bucket are unaffected.
-	wantError(t, e.post("/v1/auth/login", body, withIP("203.0.113.9")), http.StatusUnauthorized, identity.CodeInvalidCredentials)
+	// (Another email address too: this one has had its ten wrong passwords, see lockout.go.)
+	other := obj{"email": "someone.else@example.com", "password": "wrong-password"}
+	wantError(t, e.post("/v1/auth/login", other, withIP("203.0.113.9")), http.StatusUnauthorized, identity.CodeInvalidCredentials)
 	wantStatus(t, e.post("/v1/property-requests", e.propertyRequest(1)), http.StatusCreated)
 	wantStatus(t, e.get("/v1/markets"), http.StatusOK)
 }

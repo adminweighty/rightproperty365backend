@@ -136,6 +136,12 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, ErrCodeExpired):
 		httpx.WriteError(w, r, http.StatusBadRequest, CodeCodeExpired, msgCodeExpired, nil)
 	default:
+		var locked *SignInLockedError
+		if errors.As(err, &locked) {
+			w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(locked.After.Seconds())))))
+			httpx.WriteError(w, r, http.StatusTooManyRequests, CodeSignInLocked, locked.Message(), nil)
+			return
+		}
 		var later *ResendLaterError
 		if errors.As(err, &later) {
 			w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(later.After.Seconds())))))

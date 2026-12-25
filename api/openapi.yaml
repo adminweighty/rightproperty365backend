@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: RightProperty365 API
-  version: 0.70.0
+  version: 0.71.0
   summary: Global property marketplace API (every country; Zimbabwe and the United Kingdom first).
   description: |
     Versioned REST API for RightProperty365.
@@ -15,6 +15,17 @@ info:
       returned as `trace_id` in error bodies.
     - Timestamps are RFC 3339 in UTC.
     - Request bodies must be `application/json`, at most 64 KB, and must not contain unknown fields.
+
+    Sign-in lockout and the client's address (new in 0.71.0)
+    - Ten wrong passwords for one email address inside 15 minutes close the password step for
+      that address for 15 minutes: `POST /v1/auth/login` and `POST /v1/admin/auth/login` then
+      answer `429 SIGN_IN_LOCKED` with `Retry-After` (seconds), even for the right password and
+      from any connection. It is counted per address typed, registered or not, and apart for
+      the customer and the administrator sign-in. A correct password before the limit clears
+      the count; the lock ends by itself. Show `error.message` and offer the password reset.
+    - Rate limits and audit lines are keyed on the client's address. Behind an ingress or a
+      load balancer the server reads `X-Forwarded-For` only from the proxies named in
+      `TRUSTED_PROXIES`; a header sent by anyone else is ignored.
 
     The fees and pricing schedule (new in 0.70.0)
     - Every line of the schedule is a subscription plan. A plan has a `category` (`LISTINGS`,
@@ -20347,6 +20358,7 @@ components:
                 - FORBIDDEN
                 - CSRF_ORIGIN
                 - INVALID_CREDENTIALS
+                - SIGN_IN_LOCKED
                 - EMAIL_NOT_VERIFIED
                 - INVALID_TOKEN
                 - RATE_LIMITED

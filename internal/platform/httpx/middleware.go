@@ -5,8 +5,10 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"runtime/debug"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -252,14 +254,58 @@ func Timeout(d time.Duration) func(http.Handler) http.Handler {
 	}
 }
 
-// ClientIP returns the peer IP of the connection. Forwarding headers
-// (X-Forwarded-For etc.) are deliberately NOT trusted here: behind a load
-// balancer this must be replaced with trusted-proxy-aware resolution,
-// otherwise every client shares the balancer's IP.
+// trustedProxies are the networks whose X-Forwarded-For header is believed
+// (TRUSTED_PROXIES). Empty: no forwarding header is ever read.
+var trustedProxies atomic.Pointer[[]netip.Prefix]
+
+// SetTrustedProxies sets the proxies in front of the API (the ingress, the
+// load balancer). Called once at start-up; nil trusts nobody.
+func SetTrustedProxies(prefixes []netip.Prefix) {
+	p := append([]netip.Prefix(nil), prefixes...)
+	trustedProxies.Store(&p)
+}
+
+func trustedProxy(addr netip.Addr) bool {
+	p := trustedProxies.Load()
+	if p == nil {
+		return false
+	}
+	addr = addr.Unmap()
+	for _, prefix := range *p {
+		if prefix.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+// ClientIP returns the address the request came from: what rate limits and
+// audit lines are keyed on.
+//
+// It is the peer of the connection, unless that peer is a trusted proxy
+// (SetTrustedProxies). Then X-Forwarded-For is read from the right, skipping
+// trusted proxies, and the first address that is not one of ours is the
+// client: everything to its left was written by the client and proves
+// nothing. A header from a peer that is not a trusted proxy is ignored, so
+// nobody can choose their own address.
 func ClientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
 	if err != nil {
-		return r.RemoteAddr
+		host = strings.TrimSpace(r.RemoteAddr)
+	}
+	peer, err := netip.ParseAddr(host)
+	if err != nil || !trustedProxy(peer) {
+		return host
+	}
+	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+	for i := len(hops) - 1; i >= 0; i-- {
+		hop, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
+		if err != nil {
+			break
+		}
+		if !trustedProxy(hop) {
+			return hop.Unmap().String()
+		}
 	}
 	return host
 }

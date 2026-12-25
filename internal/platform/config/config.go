@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/mail"
+	"net/netip"
 	"net/url"
 	"os"
 	"regexp"
@@ -78,7 +79,11 @@ type Config struct {
 	DBPoolMode         string
 	DBMaxConns         int32
 	CORSAllowedOrigins []string
-	LogLevel           slog.Level
+	// TrustedProxies (TRUSTED_PROXIES) are the addresses or networks of the
+	// proxies in front of the API. Only a request arriving from one of them
+	// has its X-Forwarded-For read; empty trusts none (httpx.ClientIP).
+	TrustedProxies []netip.Prefix
+	LogLevel       slog.Level
 	// PublicWebURL is the public origin of the web app (PUBLIC_WEB_URL; the
 	// older WEB_BASE_URL is still read as a deprecated alias). Every link and
 	// image URL in an email is built from it. No trailing slash.
@@ -433,6 +438,12 @@ func FromLookup(get func(string) string) (Config, error) {
 	}
 	cfg.CORSAllowedOrigins = origins
 
+	proxies, err := parseTrustedProxies(val("TRUSTED_PROXIES", ""))
+	if err != nil {
+		errs = append(errs, err)
+	}
+	cfg.TrustedProxies = proxies
+
 	// PUBLIC_WEB_URL is the setting; WEB_BASE_URL is its deprecated alias and
 	// is only read when PUBLIC_WEB_URL is not set.
 	cfg.PublicWebURL = strings.TrimRight(val("PUBLIC_WEB_URL", val("WEB_BASE_URL", defaultPublicWebURL)), "/")
@@ -763,6 +774,32 @@ func parseLevel(raw string) (slog.Level, error) {
 		return slog.LevelError, nil
 	}
 	return slog.LevelInfo, fmt.Errorf("LOG_LEVEL must be one of debug, info, warn, error (got %q)", raw)
+}
+
+// parseTrustedProxies reads TRUSTED_PROXIES: addresses or CIDR networks,
+// comma-separated. A network that covers every address is refused: it would
+// let any caller choose the address it is rate limited by.
+func parseTrustedProxies(raw string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, item := range strings.Split(raw, ",") {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		prefix, err := netip.ParsePrefix(item)
+		if err != nil {
+			addr, aerr := netip.ParseAddr(item)
+			if aerr != nil {
+				return nil, fmt.Errorf("TRUSTED_PROXIES entry %q must be an IP address or a network such as 10.42.0.0/16", item)
+			}
+			prefix = netip.PrefixFrom(addr.Unmap(), addr.Unmap().BitLen())
+		}
+		if prefix.Bits() == 0 {
+			return nil, fmt.Errorf("TRUSTED_PROXIES entry %q trusts every address; name the proxy's own address or network", item)
+		}
+		out = append(out, prefix.Masked())
+	}
+	return out, nil
 }
 
 // LoadDotEnv sets variables from a KEY=VALUE file for local development.

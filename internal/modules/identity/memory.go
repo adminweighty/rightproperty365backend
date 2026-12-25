@@ -19,7 +19,9 @@ import (
 // MemoryStore is a mutex-guarded in-memory Store for development and tests
 // only. Data is lost on restart.
 type MemoryStore struct {
-	mu            sync.Mutex
+	mu sync.Mutex
+	// lockouts are the wrong-password counts (lockout.go).
+	lockouts      map[string]*memoryLockout
 	users         map[uuid.UUID]*memoryUser
 	byEmail       map[string]uuid.UUID
 	organisations map[uuid.UUID]MemoryOrganisation
