@@ -159,6 +159,9 @@ type Client struct {
 	// browser sends nothing then; an event that comes anyway keeps no
 	// campaign (API 0.58.0).
 	Untracked bool
+	// Refused: the signed-in person turned analytics off on their account
+	// (API 0.80.0). Nothing of theirs is stored.
+	Refused bool
 }
 
 // IngestResult is the 202 body of POST /v1/analytics/events.
@@ -275,7 +278,7 @@ func (s *Service) Ingest(ctx context.Context, c Client, schema int, raw []json.R
 	ids := []uuid.UUID{}
 	for _, r := range raw {
 		ev, ok := parseBrowserEvent(r)
-		if !ok {
+		if !ok || c.Refused {
 			res.Rejected++
 			continue
 		}

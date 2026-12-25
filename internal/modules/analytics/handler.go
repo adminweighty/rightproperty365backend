@@ -1,6 +1,7 @@
 package analytics
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -21,6 +22,15 @@ import (
 type Handler struct {
 	svc    *Service
 	logger *slog.Logger
+	// refused reports whether a signed-in person turned analytics off on
+	// their account (API 0.80.0); nil means nobody did.
+	refused func(ctx context.Context, userID uuid.UUID) bool
+}
+
+// SetRefused sets how the handler finds a signed-in person's refusal: their
+// events are then dropped whatever the client sends.
+func (h *Handler) SetRefused(refused func(ctx context.Context, userID uuid.UUID) bool) {
+	h.refused = refused
 }
 
 // NewHandler builds the handler.
@@ -81,7 +91,9 @@ func (h *Handler) Ingest(w http.ResponseWriter, r *http.Request) {
 	if body.Schema != nil {
 		schema = *body.Schema
 	}
-	res, err := h.svc.Ingest(r.Context(), Client{UserAgent: r.Header.Get("User-Agent"), IP: httpx.ClientIP(r), Untracked: attribution.Suppressed(r)}, schema, body.Events)
+	p := auth.FromContext(r.Context())
+	refused := p != nil && h.refused != nil && h.refused(r.Context(), p.UserID)
+	res, err := h.svc.Ingest(r.Context(), Client{UserAgent: r.Header.Get("User-Agent"), IP: httpx.ClientIP(r), Untracked: attribution.Suppressed(r), Refused: refused}, schema, body.Events)
 	if err != nil {
 		h.fail(w, r, err)
 		return

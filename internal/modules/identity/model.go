@@ -256,6 +256,10 @@ type User struct {
 	// IANA name in TimeZone.
 	TimeZoneMode string
 	TimeZone     string
+	// AnalyticsChoice is the person's own analytics choice (API 0.80.0):
+	// "" (never chose), AnalyticsAllowed or AnalyticsRefused, and when.
+	AnalyticsChoice   string
+	AnalyticsChoiceAt *time.Time
 }
 
 // Verified reports whether the email address has been verified.
@@ -329,6 +333,8 @@ type UserView struct {
 	AccountRoles  []AccountRoleView  `json:"account_roles"`
 	// TimeZone is the personal display zone (API 0.62.0).
 	TimeZone TimeZoneView `json:"time_zone"`
+	// Analytics is the person's own analytics choice (API 0.80.0).
+	Analytics AnalyticsChoiceView `json:"analytics"`
 }
 
 // AccountRoleView is one self-declared account role. It conveys no access.
@@ -372,6 +378,7 @@ func (u User) View() UserView {
 		AccountRoles:  make([]AccountRoleView, 0, len(u.AccountRoles)),
 	}
 	v.TimeZone = u.timeZoneView()
+	v.Analytics = u.analyticsChoiceView()
 	roles := slices.Clone(u.AccountRoles)
 	sortAccountRoles(roles)
 	for _, r := range roles {

@@ -96,6 +96,9 @@ type Store interface {
 	MarketingStore
 	// TimeZoneStore is the personal display zone (API 0.62.0, timezone.go).
 	TimeZoneStore
+	// AnalyticsChoiceStore is the person's analytics choice (API 0.80.0,
+	// analyticschoice.go).
+	AnalyticsChoiceStore
 
 	// PeopleStore lists the members of an organisation and counts accounts
 	// (see people.go).

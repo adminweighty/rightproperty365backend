@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -133,6 +134,22 @@ func (s *PostgresStore) SetTimeZone(ctx context.Context, userID uuid.UUID, mode,
 	tag, err := s.pool.Exec(ctx, `UPDATE users SET time_zone_mode = $2, time_zone = $3,
 		updated_at = CASE WHEN time_zone_mode = $2 AND time_zone IS NOT DISTINCT FROM $3 THEN updated_at ELSE now() END
 		WHERE id = $1`, userID, mode, name)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetAnalyticsChoice implements AnalyticsChoiceStore (API 0.80.0).
+func (s *PostgresStore) SetAnalyticsChoice(ctx context.Context, userID uuid.UUID, choice string, at time.Time) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE users SET
+		analytics_choice_at = CASE WHEN analytics_choice IS NOT DISTINCT FROM $2 THEN analytics_choice_at ELSE $3 END,
+		updated_at = CASE WHEN analytics_choice IS NOT DISTINCT FROM $2 THEN updated_at ELSE now() END,
+		analytics_choice = $2
+		WHERE id = $1`, userID, choice, at)
 	if err != nil {
 		return err
 	}

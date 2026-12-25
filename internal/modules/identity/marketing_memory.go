@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -136,5 +137,19 @@ func (s *MemoryStore) SetTimeZone(_ context.Context, userID uuid.UUID, mode, zon
 		return ErrNotFound
 	}
 	u.TimeZoneMode, u.TimeZone = mode, zone
+	return nil
+}
+
+// SetAnalyticsChoice implements AnalyticsChoiceStore (API 0.80.0).
+func (s *MemoryStore) SetAnalyticsChoice(_ context.Context, userID uuid.UUID, choice string, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.users[userID]
+	if !ok {
+		return ErrNotFound
+	}
+	if u.AnalyticsChoice != choice {
+		u.AnalyticsChoice, u.AnalyticsChoiceAt = choice, &at
+	}
 	return nil
 }

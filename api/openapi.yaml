@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: RightProperty365 API
-  version: 0.79.0
+  version: 0.80.0
   summary: Global property marketplace API (every country; Zimbabwe and the United Kingdom first).
   description: |
     Versioned REST API for RightProperty365.
@@ -15,6 +15,10 @@ info:
       returned as `trace_id` in error bodies.
     - Timestamps are RFC 3339 in UTC.
     - Request bodies must be `application/json`, at most 64 KB, and must not contain unknown fields.
+
+    The person's own analytics choice (new in 0.80.0, FR-003 / FR-036): `GET` / `PUT /v1/me/analytics-choice`
+    (`ALLOWED`, `REFUSED`, or none yet), also `user.analytics` in `GET /v1/me` and the sign-in answers.
+    `POST /v1/analytics/events` drops every event of a signed-in person who refused (counted as `rejected`).
 
     Two-step sign-in with an authenticator app for every account (new in 0.79.0, FR-001)
     - Opt-in for everybody who is not an administrator. `GET /v1/me/mfa` and
@@ -17571,6 +17575,42 @@ paths:
         "400": { $ref: "#/components/responses/ValidationFailed" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "429": { $ref: "#/components/responses/RateLimited" }
+  /v1/me/analytics-choice:
+    get:
+      tags: [account]
+      operationId: getAnalyticsChoice
+      summary: Whether the caller's visits may be counted (new in 0.80.0)
+      description: "The same object as `user.analytics` in `GET /v1/me`. Both fields are `null` for an account that never chose. Answers are `Cache-Control: private, no-store`."
+      security: [{ cookieSession: [] }, { bearerToken: [] }]
+      responses:
+        "200": { description: The choice., content: { application/json: { schema: { $ref: "#/components/schemas/AnalyticsChoice" } } } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+    put:
+      tags: [account]
+      operationId: setAnalyticsChoice
+      summary: Allow or refuse the counting of one's visits (new in 0.80.0)
+      description: |
+        `choice` is required: `ALLOWED` or `REFUSED` (`400 VALIDATION_FAILED`, `fields.choice`). The same
+        choice again keeps `updated_at`. After `REFUSED`, `POST /v1/analytics/events` drops every event
+        sent with this account's session. Do Not Track and Global Privacy Control still win over `ALLOWED`
+        in the clients. Writes share the settings rate limit (`429`).
+      security: [{ cookieSession: [] }, { bearerToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [choice]
+              properties:
+                choice: { type: string, enum: [ALLOWED, REFUSED] }
+            examples:
+              refuse: { value: { choice: REFUSED } }
+      responses:
+        "200": { description: The stored choice., content: { application/json: { schema: { $ref: "#/components/schemas/AnalyticsChoice" } } } }
+        "400": { $ref: "#/components/responses/ValidationFailed" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "429": { $ref: "#/components/responses/RateLimited" }
   /v1/me/marketing-preferences:
     get:
       tags: [marketing]
@@ -23052,6 +23092,16 @@ components:
             $ref: "#/components/schemas/AccountRole"
         time_zone:
           $ref: "#/components/schemas/TimeZoneSetting"
+        analytics:
+          $ref: "#/components/schemas/AnalyticsChoice"
+
+    AnalyticsChoice:
+      type: object
+      description: New in 0.80.0. The person's own analytics choice; both fields are `null` until they choose.
+      required: [choice, updated_at]
+      properties:
+        choice: { type: [string, "null"], enum: [ALLOWED, REFUSED, null] }
+        updated_at: { type: [string, "null"], format: date-time }
 
     TimeZoneSetting:
       type: object
